@@ -585,7 +585,7 @@ function fakeSdk(t: ReturnType<typeof fakeTools>) {
   // Der Emulator belegt seinen Konsolen-Port wirklich, wie das Original
   bin("emulator/emulator", `while [ $# -gt 0 ]; do [ "$1" = -port ] && p=$2; shift; done; exec nc -lk 127.0.0.1 "$p"`);
   bin("cmdline-tools/latest/bin/avdmanager", `case "$1 $2" in "list device") printf 'medium_phone\\npixel_8\\n' ;; "create avd") mkdir -p "$ANDROID_AVD_HOME/$4.avd" ;; esac`);
-  bin("platform-tools/adb", `case "$*" in *"getprop sys.boot_completed"*) echo 1 ;; *screencap*) printf 'APNG' ;; esac; exit 0`);
+  bin("platform-tools/adb", `s=""; [ "$1" = -s ] && s="\${2#emulator-}"; case "$*" in *"emu kill"*) pkill -f "nc -lk 127.0.0.1 $s\$" ;; esac; case "$*" in *"getprop sys.boot_completed"*) echo 1 ;; *screencap*) printf 'APNG' ;; esac; exit 0`);
   return { ...t.env, ANDROID_HOME: sdk, PATH: `${join(sdk, "platform-tools")}:${t.env.PATH}` };
 }
 
@@ -642,4 +642,38 @@ test("factory-screenshot --emulator nutzt den adb-Server des Agenten", () => {
   assert.match(t.calls(), /adb -s emulator-5600 exec-out screencap -p/);
   const upload = JSON.parse(readFileSync(join(t.d, "upload.json"), "utf8"));
   assert.equal(Buffer.from(upload.content, "base64").toString(), "APNG");
+});
+
+test("factory-emulator startet einen hängenden Emulator einmal neu und gibt danach auf", () => {
+  const t = fakeTools();
+  const env = { ...fakeSdk(t), SF_EMULATOR_BOOT_TIMEOUT: "2" };
+  // Erst der zweite Start fährt hoch
+  writeFileSync(join(env.ANDROID_HOME, "platform-tools", "adb"), `#!/bin/bash
+echo "adb $*" >> "${t.d}/calls.log"
+s=""; [ "$1" = -s ] && s="\${2#emulator-}"; case "$*" in *"emu kill"*) pkill -f "nc -lk 127.0.0.1 $s\$" ;; esac; 
+case "$*" in *"getprop sys.boot_completed"*) [ "$(grep -c '^emulator -avd' "${t.d}/calls.log")" -ge 2 ] && echo 1 ;; esac; exit 0
+`, { mode: 0o755 });
+  const r = tool("factory-emulator", ["create"], env);
+  try {
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stderr, /nicht hochgefahren \(Versuch 1\)/);
+    assert.equal(t.calls().match(/^emulator -avd sf-a__b__7-1/gm)?.length, 2);
+    assert.equal(readFileSync(join(t.work, "emulators.txt"), "utf8").trim().split("\n").length, 1, "nur der laufende steht in der Liste");
+    assert.ok(existsSync(join(t.work, "sf-a__b__7-1.log.1")), "Log des Fehlversuchs bleibt erhalten");
+  } finally { tool("factory-emulator", ["delete-all"], env); }
+
+  const never = fakeTools();
+  const env2 = { ...fakeSdk(never), SF_EMULATOR_BOOT_TIMEOUT: "1" };
+  // Fährt nie hoch, reagiert aber auf "emu kill" wie das Original
+  const neverAdb = readFileSync(join(env2.ANDROID_HOME, "platform-tools", "adb"), "utf8").replace(/\*"getprop sys\.boot_completed"\*\) echo 1 ;;/, "");
+  writeFileSync(join(env2.ANDROID_HOME, "platform-tools", "adb"), neverAdb, { mode: 0o755 });
+  const fail = tool("factory-emulator", ["create"], env2);
+  tool("factory-emulator", ["delete-all"], env2);
+  assert.equal(fail.status, 1);
+  assert.match(fail.stderr, /startet nicht/);
+  assert.equal(never.calls().match(/^emulator -avd/gm)?.length, 2);
+  // Beendete Prozesse verschwinden mit kurzer Verzögerung
+  let left = true;
+  for (let i = 0; i < 20 && left; i++) { left = spawnSync("pgrep", ["-f", "nc -lk 127.0.0.1"]).status === 0; if (left) spawnSync("sleep", ["0.1"]); }
+  assert.ok(!left, "keine Emulator-Attrappe läuft weiter");
 });

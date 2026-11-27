@@ -56,8 +56,10 @@ launch() {
   local name="$1" port
   for port in $(seq 5600 2 5680); do
     port_free "$port" || continue
-    nohup "$EMU" -avd "$name" -port "$port" -no-window -no-audio -no-boot-anim -no-snapshot \
-      -gpu swiftshader_indirect > "$FACTORY_WORK/$name.log" 2>&1 < /dev/null &
+    # Kein nohup: Ohne Login-Sitzung (factory-agent) scheitert es auf macOS an "can't detach from console"
+    # und startet den Emulator gar nicht. SIGHUP ignorieren reicht.
+    ( trap '' HUP; exec "$EMU" -avd "$name" -port "$port" -no-window -no-audio -no-boot-anim -no-snapshot \
+      -gpu swiftshader_indirect ) > "$FACTORY_WORK/$name.log" 2>&1 < /dev/null &
     echo "emulator-$port $! $name" >> "$REG"
     # Warten, bis der Emulator seinen Port belegt hat, sonst könnte ein anderer Job ihn auch wählen
     local _; for _ in $(seq 1 30); do port_free "$port" || break; sleep 1; done
@@ -67,11 +69,20 @@ launch() {
   say "Kein freier Port zwischen 5600 und 5680"; return 1
 }
 
+# Emulator-Prozess beenden: erst höflich über die Konsole, dann TERM, zuletzt KILL. Wartet nur, solange er noch läuft.
+stop_proc() {
+  local serial="$1" pid="$2" _
+  [ -n "$pid" ] || return 0
+  "$ADB" -s "$serial" emu kill >/dev/null 2>&1 || true
+  for _ in $(seq 1 50); do kill -0 "$pid" 2>/dev/null || return 0; sleep 0.2; done
+  kill "$pid" 2>/dev/null || true
+  for _ in $(seq 1 25); do kill -0 "$pid" 2>/dev/null || return 0; sleep 0.2; done
+  kill -9 "$pid" 2>/dev/null || true
+}
+
 stop_one() {
   local serial="$1" pid="$2" name="$3"
-  "$ADB" -s "$serial" emu kill >/dev/null 2>&1 || true
-  local _; for _ in $(seq 1 10); do kill -0 "$pid" 2>/dev/null || break; sleep 1; done
-  kill "$pid" 2>/dev/null || true
+  stop_proc "$serial" "$pid"
   rm -rf "$ANDROID_AVD_HOME/$name.avd" "$ANDROID_AVD_HOME/$name.ini"
   say "gelöscht: $name ($serial)"
 }
@@ -98,18 +109,24 @@ case "${1:-}" in
     N=$(( $( [ -f "$REG" ] && wc -l < "$REG" || echo 0 ) + 1 ))
     NAME="$PREFIX$N"
     echo no | "$AVDM" create avd -n "$NAME" -k "$PKG" -d "$DEVICE" --force >/dev/null
-    "$ADB" start-server >/dev/null 2>&1 || true
-    SERIAL=$(with_lock launch "$NAME")
-    # Hochfahren abwarten (bis 5 Minuten)
-    "$ADB" -s "$SERIAL" wait-for-device >/dev/null 2>&1 &
-    WAITPID=$!
+    # Hochfahren abwarten (normal unter 30 s). Hängt ein Start, nach BOOT_TIMEOUT einmal neu starten.
+    BOOT_TIMEOUT="${SF_EMULATOR_BOOT_TIMEOUT:-180}"
     BOOTED=""
-    for _ in $(seq 1 300); do
-      if [ "$("$ADB" -s "$SERIAL" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1" ]; then BOOTED=1; break; fi
-      sleep 1
+    for attempt in 1 2; do
+      "$ADB" start-server >/dev/null 2>&1 || true
+      SERIAL=$(with_lock launch "$NAME")
+      for _ in $(seq 1 "$BOOT_TIMEOUT"); do
+        if [ "$("$ADB" -s "$SERIAL" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1" ]; then BOOTED=1; break; fi
+        sleep 1
+      done
+      [ -n "$BOOTED" ] && break
+      say "$NAME ist nach $BOOT_TIMEOUT s nicht hochgefahren (Versuch $attempt), Log: $FACTORY_WORK/$NAME.log.$attempt"
+      # Nur den Prozess beenden, das AVD bleibt für den zweiten Versuch
+      stop_proc "$SERIAL" "$(awk -v s="$SERIAL" '$1 == s { print $2 }' "$REG")"
+      awk -v s="$SERIAL" '$1 != s' "$REG" > "$REG.tmp" && mv "$REG.tmp" "$REG"
+      mv "$FACTORY_WORK/$NAME.log" "$FACTORY_WORK/$NAME.log.$attempt" 2>/dev/null || true
     done
-    kill "$WAITPID" 2>/dev/null || true
-    [ -n "$BOOTED" ] || { say "$NAME ist nach 5 Minuten nicht hochgefahren, siehe $FACTORY_WORK/$NAME.log"; exit 1; }
+    [ -n "$BOOTED" ] || { say "$NAME startet nicht. Letzte Zeilen:"; tail -n 15 "$FACTORY_WORK/$NAME.log.2" >&2 2>/dev/null; exit 1; }
     # Animationen aus: stabilere Abnahme mit Maestro
     for k in window_animation_scale transition_animation_scale animator_duration_scale; do
       "$ADB" -s "$SERIAL" shell settings put global "$k" 0 >/dev/null 2>&1 || true
