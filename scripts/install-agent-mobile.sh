@@ -50,6 +50,8 @@ as_agent flutter config --no-analytics --android-sdk "$SDK" --jdk-dir "$JAVA_HOM
 
 echo
 echo "== Android-SDK nach $SDK"
+# Reste früherer Läufe, die root gehören könnten: nur der eigene Android-Ordner
+[ -d "$AGENT_HOME/Library/Android" ] && chown -R "$AGENT":staff "$AGENT_HOME/Library/Android"
 if [ ! -x "$SDK/cmdline-tools/latest/bin/sdkmanager" ]; then
   SRC=""
   for c in "$RUNNER_HOME/Library/Android/sdk/cmdline-tools/latest" /opt/homebrew/share/android-commandlinetools/cmdline-tools/latest; do
