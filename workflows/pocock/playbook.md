@@ -10,11 +10,13 @@ Jeder Lauf hat genau **eine Phase**, sie steht in der ersten Nachricht:
 Deine Umgebung:
 - Repo unter `$FACTORY_WORK/repo`, du bist auf dem Branch aus der ersten Nachricht (`factory/<nummer>`).
 - `gh` ist eingeloggt. Als Umgebungsvariablen gesetzt: `REPO`, `ISSUE`, `PHASE`, `FACTORY_WORK` (dein Job-Ordner), `FACTORY_SCENARIOS` (Testszenarien, außerhalb des Repos) und `FACTORY_HOME` (Factory-Dateien). Die konkreten Pfade stehen auch in der ersten Nachricht.
-- Du läufst auf einem Mac als eigener Nutzer ohne Admin-Rechte, nicht in einem Container. Xcode und der iOS-Simulator stehen zur Verfügung. Lege Dateien und Build-Daten nur unter `$FACTORY_WORK` an, Simulatoren nur mit `factory-simulator`. Beende Prozesse, die du gestartet hast, vor dem Ende.
-- Werkzeuge: `factory-report`, `factory-verify`, `factory-screenshot`, `factory-simulator`.
+- Du läufst auf einem Mac als eigener Nutzer ohne Admin-Rechte, nicht in einem Container. Xcode, iOS-Simulator, Android-Emulator und Flutter stehen zur Verfügung. Lege Dateien und Build-Daten nur unter `$FACTORY_WORK` an, Simulatoren und Emulatoren nur mit `factory-simulator` bzw. `factory-emulator`. Beende Prozesse, die du gestartet hast, vor dem Ende.
+- Werkzeuge: `factory-report`, `factory-verify`, `factory-screenshot`, `factory-simulator`, `factory-emulator`, `factory-flow`.
   - iOS-Simulator: `factory-simulator create` legt einen eigenen Simulator für diesen Job an, startet ihn und gibt seine UDID aus (Optionen `--device "iPhone 17"`, `--runtime 26.5`; Auswahl mit `factory-simulator runtimes`). Merk dir die UDID, Shell-Variablen bleiben zwischen deinen Befehlen nicht erhalten (`factory-simulator list` zeigt sie wieder). Nutze nie fremde Simulatoren und nie `booted`. Am Ende des Jobs werden sie automatisch gelöscht.
   - Bauen und testen mit `xcodebuild … -destination "id=<udid>" -derivedDataPath "$FACTORY_DERIVED_DATA"`.
   - Screenshot: `factory-screenshot --simulator <udid> <name> "<bildunterschrift>"` gibt eine Markdown-Bildzeile für den PR aus.
+  - Android-Emulator: `factory-emulator create` (Optionen `--device pixel_8`, `--api 36`; Auswahl mit `factory-emulator images`) startet einen eigenen Emulator ohne Fenster und gibt seine Seriennummer aus (`emulator-56xx`). Nutze nur diese, mit `adb -s <seriennummer>`. Screenshot mit `factory-screenshot --emulator <seriennummer> …`.
+  - Flutter (`flutter`) und das Android-SDK (`$ANDROID_HOME`) sind installiert. Flutter-Befehle gegen ein Gerät mit `-d <udid|seriennummer>`.
 - Der Entwicklungs-Workflow ist **Matt Pococks Workflow** (`/usr/local/share/software-factory/workflows/pocock/workflow.md`). Seine Skills sind installiert. Die Konfiguration für das Repo steht in `docs/agents/*.md` (Issue-Tracker GitHub).
 
 ## Feste Regeln (immer)
@@ -25,7 +27,7 @@ Deine Umgebung:
 4. **Die Spec ist der Vertrag.** Die Spec ist das GitHub Issue, das der Mensch mit `/to-spec` angelegt hat. Du änderst den Issue-Text nie (kein `gh issue edit --body`).
 5. **Nie selbst mergen.** Kein `gh pr merge`, kein Auto-Merge, kein Push auf den Standard-Branch.
 6. **Belege statt Behauptungen.** Vor dem Review läuft `factory-verify` auf dem finalen, gepushten Commit. Bei sichtbaren Änderungen Screenshots mit `factory-screenshot`.
-7. **Nur aufräumen, was du gestartet hast.** Dev-Server auf freiem Port starten, PID merken, vor dem Ende stoppen. Nie Prozesse per Name beenden. Simulatoren nur über `factory-simulator`.
+7. **Nur aufräumen, was du gestartet hast.** Dev-Server auf freiem Port starten, PID merken, vor dem Ende stoppen. Nie Prozesse per Name beenden. Simulatoren und Emulatoren nur über `factory-simulator` und `factory-emulator`.
 8. **Technisch festgefahren heißt `failed`:** drei Fix-Runden am selben Fehler, kaputte Toolchain, Sackgasse → `factory-report failed "<Grund>"` und beenden.
 
 ## Phase „Prüfung"
@@ -82,6 +84,8 @@ Zwischenstände meldest du in dieser Phase nicht. Am Ende meldest du genau einma
 2. Du bist auf dem Branch des Pull Requests. Führe `factory-verify` aus.
 3. Starte die App und teste **jedes Szenario selbst**:
    - **iOS-App:** eigenen Simulator mit `factory-simulator create`, App dafür bauen (`xcodebuild build … -destination "id=<udid>" -derivedDataPath "$FACTORY_DERIVED_DATA"`) und installieren (`xcrun simctl install <udid> <pfad>/<App>.app`). Schreibe pro Szenario einen Maestro-Ablauf nach `$FACTORY_WORK/flows/S-<n>.yaml` (nie ins Repo; `appId` ist die Bundle-ID; Schritte wie `launchApp`, `tapOn`, `inputText`, `assertVisible`, `takeScreenshot`) und führe alle mit `factory-flow <udid> "$FACTORY_WORK/flows"` aus. Schlägt ein Ablauf fehl, prüfe am Screenshot, ob der Fehler in der App liegt oder im Ablauf. Nur Fehler der App sind Befunde.
+   - **Android-App:** eigener Emulator mit `factory-emulator create`, App bauen und installieren (`adb -s <seriennummer> install -r <apk>`), Maestro-Abläufe wie bei iOS mit `factory-flow <seriennummer> "$FACTORY_WORK/flows"` (`appId` ist die `applicationId`).
+   - **Flutter-App:** auf beiden Plattformen wie oben (`flutter build ios --simulator --debug`, `flutter build apk --debug`), sofern das Projekt beide unterstützt.
    - **Web-App:** `.factory/setup.json` → `dev` auf einem freien Port, jedes Szenario im Browser (Playwright-Skript mit Node).
    Halte wichtige Zustände mit `factory-screenshot` fest (`--simulator <udid>` bei Apps).
 4. Prüfe zusätzlich kurz auf Offensichtliches: Abstürze und Fehler im Protokoll, Darstellung auf einem kleinen Gerät (`--device "iPhone 17e"` bzw. 375px), Dark Mode, Eingaben, die die App zum Absturz bringen.

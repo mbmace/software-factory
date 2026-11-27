@@ -20,7 +20,9 @@ HOME=$(eval echo "~$(id -un)"); export HOME
 cd "$HOME" 2>/dev/null || cd /
 ROOT="${SF_JOB_ROOT:-$HOME/jobs}"
 # Claude Code und Maestro liegen im eigenen Home von factory-agent, alles andere systemweit (Homebrew, Xcode)
-export PATH="$FACTORY_HOME/bin:$HOME/.local/bin:$HOME/.maestro/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+# Flutter und Android-SDK liegen im Home des Agenten; eigener adb-Server-Port, damit er deine Geräte nicht sieht
+export ANDROID_HOME="$HOME/Library/Android/sdk" ANDROID_SDK_ROOT="$HOME/Library/Android/sdk" ANDROID_ADB_SERVER_PORT=5038
+export PATH="$FACTORY_HOME/bin:$HOME/.local/bin:$HOME/.maestro/bin:$HOME/flutter/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/cmdline-tools/latest/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 # Java für Maestro (ab 17): Homebrew-JDK, sonst das Standard-JDK des Systems
 for jdk in /opt/homebrew/opt/openjdk@17 /opt/homebrew/opt/openjdk@21 /opt/homebrew/opt/openjdk; do
   [ -x "$jdk/libexec/openjdk.jdk/Contents/Home/bin/java" ] && { export JAVA_HOME="$jdk/libexec/openjdk.jdk/Contents/Home"; break; }

@@ -1,0 +1,140 @@
+#!/usr/bin/env bash
+# factory-emulator: eigene Android-Emulatoren pro Job, ohne Fenster. Sie heißen sf-<job>-<n>, ihre Daten liegen im Job-Ordner.
+#
+#   factory-emulator create [--device pixel_8] [--api 36]   Emulator anlegen und starten, gibt die Seriennummer aus (emulator-56xx)
+#   factory-emulator list                                   Emulatoren dieses Jobs
+#   factory-emulator delete-all                             alle Emulatoren dieses Jobs beenden und löschen
+#   factory-emulator images                                 installierte System-Images und Gerätetypen
+#
+# Ohne --api: das neueste installierte Image (arm64). Ohne --device: pixel_8, sonst medium_phone.
+# Der Agent hat einen eigenen adb-Server (ANDROID_ADB_SERVER_PORT, Standard 5038) und Ports ab 5600,
+# damit er weder deine Emulatoren sieht noch du seine.
+set -euo pipefail
+
+: "${FACTORY_WORK:?FACTORY_WORK fehlt}"
+: "${ANDROID_HOME:=${ANDROID_SDK_ROOT:-$HOME/Library/Android/sdk}}"
+export ANDROID_HOME ANDROID_SDK_ROOT="$ANDROID_HOME"
+export ANDROID_ADB_SERVER_PORT="${ANDROID_ADB_SERVER_PORT:-5038}"
+export ANDROID_AVD_HOME="$FACTORY_WORK/avd"
+JOB=$(basename "$FACTORY_WORK")
+PREFIX="sf-$JOB-"
+REG="$FACTORY_WORK/emulators.txt"     # Zeilen: <serial> <pid> <avd-name>
+LOCK="$HOME/.sf-emulator.lock"
+ADB="$ANDROID_HOME/platform-tools/adb"
+EMU="$ANDROID_HOME/emulator/emulator"
+AVDM="$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager"
+say() { echo "[factory-emulator] $*" >&2; }
+
+# Installierte Images, älteste zuerst: <api> <paket>
+images() {
+  local d api tag
+  for d in "$ANDROID_HOME"/system-images/android-*/*/arm64-v8a; do
+    [ -f "$d/system.img" ] || [ -f "$d/source.properties" ] || continue
+    api=$(basename "$(dirname "$(dirname "$d")")"); api=${api#android-}
+    tag=$(basename "$(dirname "$d")")
+    echo "$api system-images;android-$api;$tag;arm64-v8a"
+  done | sort -t. -k1,1n -k2,2n
+}
+
+port_free() { ! lsof -nP -iTCP:"$1" -sTCP:LISTEN >/dev/null 2>&1 && ! lsof -nP -iTCP:"$(($1 + 1))" -sTCP:LISTEN >/dev/null 2>&1; }
+
+with_lock() {
+  local tries=0
+  until mkdir "$LOCK" 2>/dev/null; do
+    if [ -n "$(find "$LOCK" -maxdepth 0 -mmin +10 2>/dev/null)" ]; then rmdir "$LOCK" 2>/dev/null || true; continue; fi
+    tries=$((tries + 1)); [ $tries -gt 600 ] && { say "Sperre $LOCK bleibt belegt"; exit 1; }
+    sleep 1
+  done
+  local rc=0
+  "$@" || rc=$?
+  rmdir "$LOCK" 2>/dev/null || true
+  return $rc
+}
+
+# Port wählen und Emulator starten (unter der Sperre, damit zwei Jobs nicht denselben Port nehmen)
+launch() {
+  local name="$1" port
+  for port in $(seq 5600 2 5680); do
+    port_free "$port" || continue
+    nohup "$EMU" -avd "$name" -port "$port" -no-window -no-audio -no-boot-anim -no-snapshot \
+      -gpu swiftshader_indirect > "$FACTORY_WORK/$name.log" 2>&1 < /dev/null &
+    echo "emulator-$port $! $name" >> "$REG"
+    # Warten, bis der Emulator seinen Port belegt hat, sonst könnte ein anderer Job ihn auch wählen
+    local _; for _ in $(seq 1 30); do port_free "$port" || break; sleep 1; done
+    echo "emulator-$port"
+    return 0
+  done
+  say "Kein freier Port zwischen 5600 und 5680"; return 1
+}
+
+stop_one() {
+  local serial="$1" pid="$2" name="$3"
+  "$ADB" -s "$serial" emu kill >/dev/null 2>&1 || true
+  local _; for _ in $(seq 1 10); do kill -0 "$pid" 2>/dev/null || break; sleep 1; done
+  kill "$pid" 2>/dev/null || true
+  rm -rf "$ANDROID_AVD_HOME/$name.avd" "$ANDROID_AVD_HOME/$name.ini"
+  say "gelöscht: $name ($serial)"
+}
+
+case "${1:-}" in
+  create)
+    shift
+    DEVICE=""; API=""
+    while [ $# -gt 0 ]; do
+      case "$1" in
+        --device) DEVICE="${2:?Gerät fehlt}"; shift 2 ;;
+        --api) API="${2:?API-Level fehlt}"; API="${API#android-}"; shift 2 ;;
+        *) say "unbekannte Option $1"; exit 2 ;;
+      esac
+    done
+    [ -x "$EMU" ] && [ -x "$AVDM" ] && [ -x "$ADB" ] || { say "Android-SDK unvollständig unter $ANDROID_HOME (emulator, cmdline-tools, platform-tools)"; exit 1; }
+    if [ -n "$API" ]; then PKG=$(images | awk -v a="$API" '$1 == a || index($1, a ".") == 1 { p = $2 } END { print p }')
+    else PKG=$(images | tail -1 | cut -d' ' -f2); fi
+    [ -n "$PKG" ] || { say "Kein passendes System-Image (API ${API:-neueste}). Siehe: factory-emulator images"; exit 1; }
+    DEVICES=$("$AVDM" list device -c 2>/dev/null)
+    if [ -n "$DEVICE" ]; then grep -qx "$DEVICE" <<< "$DEVICES" || { say "Unbekannter Gerätetyp $DEVICE. Siehe: factory-emulator images"; exit 1; }
+    else for d in pixel_8 medium_phone pixel_6; do grep -qx "$d" <<< "$DEVICES" && { DEVICE=$d; break; }; done; fi
+    mkdir -p "$ANDROID_AVD_HOME"
+    N=$(( $( [ -f "$REG" ] && wc -l < "$REG" || echo 0 ) + 1 ))
+    NAME="$PREFIX$N"
+    echo no | "$AVDM" create avd -n "$NAME" -k "$PKG" -d "$DEVICE" --force >/dev/null
+    "$ADB" start-server >/dev/null 2>&1 || true
+    SERIAL=$(with_lock launch "$NAME")
+    # Hochfahren abwarten (bis 5 Minuten)
+    "$ADB" -s "$SERIAL" wait-for-device >/dev/null 2>&1 &
+    WAITPID=$!
+    BOOTED=""
+    for _ in $(seq 1 300); do
+      if [ "$("$ADB" -s "$SERIAL" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1" ]; then BOOTED=1; break; fi
+      sleep 1
+    done
+    kill "$WAITPID" 2>/dev/null || true
+    [ -n "$BOOTED" ] || { say "$NAME ist nach 5 Minuten nicht hochgefahren, siehe $FACTORY_WORK/$NAME.log"; exit 1; }
+    # Animationen aus: stabilere Abnahme mit Maestro
+    for k in window_animation_scale transition_animation_scale animator_duration_scale; do
+      "$ADB" -s "$SERIAL" shell settings put global "$k" 0 >/dev/null 2>&1 || true
+    done
+    say "$NAME ($DEVICE, ${PKG#system-images;}) läuft: $SERIAL"
+    echo "$SERIAL"
+    ;;
+  list)
+    [ -f "$REG" ] || exit 0
+    while read -r serial pid name; do
+      state=$(kill -0 "$pid" 2>/dev/null && echo läuft || echo beendet)
+      printf '%s\t%s\t%s\n' "$name" "$serial" "$state"
+    done < "$REG"
+    ;;
+  delete-all)
+    [ -f "$REG" ] || exit 0
+    while read -r serial pid name; do stop_one "$serial" "$pid" "$name"; done < "$REG"
+    rm -f "$REG"
+    ;;
+  images)
+    echo "System-Images:"; images | sed 's/^/  API /'
+    echo "Gerätetypen (Auswahl):"; "$AVDM" list device -c 2>/dev/null | grep -E '^(pixel|medium|small)' | tr '\n' ' '; echo
+    ;;
+  *)
+    sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//'
+    exit 2
+    ;;
+esac

@@ -569,3 +569,77 @@ test("factory-verify nutzt einen laufenden Simulator des Jobs und legt ohne Beda
   assert.equal(tool("factory-verify", [], { ...web.env, PATH: `${BIN}:${web.env.PATH}` }).status, 0);
   assert.doesNotMatch(web.calls(), /simctl/);
 });
+
+// ---------- Android: factory-emulator, factory-flow, factory-screenshot (SDK als Attrappe) ----------
+
+function fakeSdk(t: ReturnType<typeof fakeTools>) {
+  const sdk = join(t.d, "sdk");
+  for (const img of ["android-35/google_apis/arm64-v8a", "android-36/google_apis_playstore/arm64-v8a", "android-36/google_apis/x86_64"]) {
+    mkdirSync(join(sdk, "system-images", img), { recursive: true });
+    writeFileSync(join(sdk, "system-images", img, "source.properties"), "x");
+  }
+  const bin = (rel: string, body: string) => {
+    mkdirSync(dirname(join(sdk, rel)), { recursive: true });
+    writeFileSync(join(sdk, rel), `#!/bin/bash\necho "${rel.split("/").pop()} $*" >> "${t.d}/calls.log"\n${body}`, { mode: 0o755 });
+  };
+  // Der Emulator belegt seinen Konsolen-Port wirklich, wie das Original
+  bin("emulator/emulator", `while [ $# -gt 0 ]; do [ "$1" = -port ] && p=$2; shift; done; exec nc -lk 127.0.0.1 "$p"`);
+  bin("cmdline-tools/latest/bin/avdmanager", `case "$1 $2" in "list device") printf 'medium_phone\\npixel_8\\n' ;; "create avd") mkdir -p "$ANDROID_AVD_HOME/$4.avd" ;; esac`);
+  bin("platform-tools/adb", `case "$*" in *"getprop sys.boot_completed"*) echo 1 ;; *screencap*) printf 'APNG' ;; esac; exit 0`);
+  return { ...t.env, ANDROID_HOME: sdk, PATH: `${join(sdk, "platform-tools")}:${t.env.PATH}` };
+}
+
+test("factory-emulator create: neuestes arm64-Image, pixel_8, Port ab 5600, delete-all räumt alles", () => {
+  const t = fakeTools();
+  const env = fakeSdk(t);
+  const r = tool("factory-emulator", ["create"], env);
+  try {
+    assert.equal(r.status, 0, r.stderr);
+    const serial = r.stdout.trim();
+    assert.match(serial, /^emulator-56\d\d$/);
+    assert.match(t.calls(), /avdmanager create avd -n sf-a__b__7-1 -k system-images;android-36;google_apis_playstore;arm64-v8a -d pixel_8/);
+    assert.match(t.calls(), new RegExp(`emulator -avd sf-a__b__7-1 -port ${serial.slice(9)} -no-window`));
+    assert.ok(existsSync(join(t.work, "avd", "sf-a__b__7-1.avd")), "AVD liegt im Job-Ordner");
+    assert.match(tool("factory-emulator", ["list"], env).stdout, new RegExp(`^sf-a__b__7-1\\t${serial}\\tläuft$`, "m"));
+  } finally {
+    assert.equal(tool("factory-emulator", ["delete-all"], env).status, 0);
+  }
+  assert.match(t.calls(), /adb -s emulator-56\d\d emu kill/);
+  assert.ok(!existsSync(join(t.work, "avd", "sf-a__b__7-1.avd")));
+  assert.ok(!existsSync(join(t.work, "emulators.txt")));
+  assert.ok(!existsSync(join(env.HOME, ".sf-emulator.lock")));
+});
+
+test("factory-emulator create: API wählbar, unbekanntes Gerät und fehlendes Image werden abgelehnt", () => {
+  const t = fakeTools();
+  const env = fakeSdk(t);
+  const bad = tool("factory-emulator", ["create", "--device", "nokia_3310"], env);
+  assert.equal(bad.status, 1); assert.match(bad.stderr, /Unbekannter Gerätetyp/);
+  const none = tool("factory-emulator", ["create", "--api", "21"], env);
+  assert.equal(none.status, 1); assert.match(none.stderr, /Kein passendes System-Image/);
+  assert.match(tool("factory-emulator", ["images"], env).stdout, /API 35 system-images;android-35;google_apis;arm64-v8a/);
+  assert.doesNotMatch(tool("factory-emulator", ["images"], env).stdout, /x86_64/);
+});
+
+test("factory-flow verbindet Maestro direkt mit dem Emulator des Jobs, fremde werden abgelehnt", () => {
+  const t = fakeTools();
+  fakeMaestro(t, 0, `<testsuites><testsuite><testcase name="S-1"/></testsuite></testsuites>`);
+  mkdirSync(join(t.work, "flows"));
+  writeFileSync(join(t.work, "emulators.txt"), "emulator-5602 123 sf-a__b__7-1\n");
+  const ok = tool("factory-flow", ["emulator-5602", join(t.work, "flows")], t.env);
+  assert.equal(ok.status, 0, ok.stdout + ok.stderr);
+  assert.match(t.calls(), /^maestro --host localhost --port 5603 test /m);
+  const other = tool("factory-flow", ["emulator-5554", join(t.work, "flows")], t.env);
+  assert.equal(other.status, 2);
+  assert.match(other.stderr, /gehört nicht zu diesem Job/);
+});
+
+test("factory-screenshot --emulator nutzt den adb-Server des Agenten", () => {
+  const t = fakeTools();
+  const env = fakeSdk(t);
+  const r = tool("factory-screenshot", ["--emulator", "emulator-5600", "Login"], env);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(t.calls(), /adb -s emulator-5600 exec-out screencap -p/);
+  const upload = JSON.parse(readFileSync(join(t.d, "upload.json"), "utf8"));
+  assert.equal(Buffer.from(upload.content, "base64").toString(), "APNG");
+});

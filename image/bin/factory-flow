@@ -1,25 +1,35 @@
 #!/usr/bin/env bash
-# factory-flow: führt Maestro-Abläufe (YAML) gegen einen Simulator dieses Jobs aus und sammelt Ergebnis und Screenshots.
+# factory-flow: führt Maestro-Abläufe (YAML) gegen ein Gerät dieses Jobs aus und sammelt Ergebnis und Screenshots.
 # Für die Abnahme: Die Abläufe liegen unter $FACTORY_WORK/flows, nie im Repo.
 #
-#   factory-flow <udid> <ablauf.yaml|ordner> [name]
+#   factory-flow <udid> <ablauf.yaml|ordner> [name]              iOS-Simulator (factory-simulator)
+#   factory-flow emulator-56xx <ablauf.yaml|ordner> [name]       Android-Emulator (factory-emulator)
 #
 # Ausgabe: je Ablauf ✅/❌, Bericht und Screenshots (takeScreenshot) unter $FACTORY_WORK/flow-results/<name>/.
 # Exit-Code 0 nur, wenn alle Abläufe bestanden sind.
 set -uo pipefail
 
 : "${FACTORY_WORK:?FACTORY_WORK fehlt}"
-UDID="${1:?UDID fehlt (aus factory-simulator create)}"
+UDID="${1:?Gerät fehlt (UDID aus factory-simulator create oder Seriennummer aus factory-emulator create)}"
 FLOWS="${2:?Ablauf oder Ordner fehlt}"
 NAME="${3:-$(basename "${FLOWS%.yaml}")-$(date +%H%M%S)}"
 FLOWS=$(cd "$(dirname "$FLOWS")" && echo "$(pwd)/$(basename "$FLOWS")")
 [ -e "$FLOWS" ] || { echo "Nicht gefunden: $FLOWS" >&2; exit 2; }
 
-# Nur Simulatoren dieses Jobs (sicher gegen Verwechslung mit fremden Geräten)
+# Nur Geräte dieses Jobs (sicher gegen Verwechslung mit fremden Geräten)
 JOB=$(basename "$FACTORY_WORK")
-if ! xcrun simctl list -j devices | jq -e --arg u "$UDID" --arg p "sf-$JOB-" '[.devices[][] | select(.udid == $u and (.name | startswith($p)))] | length > 0' >/dev/null; then
-  echo "Simulator $UDID gehört nicht zu diesem Job. Lege einen mit factory-simulator create an." >&2
-  exit 2
+if [[ "$UDID" =~ ^emulator-([0-9]+)$ ]]; then
+  # Android: Maestro direkt mit dem adb-Dienst des Emulators verbinden (Port + 1). Über den adb-Server
+  # fände Maestro ihn nicht, weil der Agent einen eigenen Server-Port hat.
+  awk -v s="$UDID" '$1 == s { f = 1 } END { exit !f }' "$FACTORY_WORK/emulators.txt" 2>/dev/null \
+    || { echo "Emulator $UDID gehört nicht zu diesem Job. Lege einen mit factory-emulator create an." >&2; exit 2; }
+  TARGET=(--host localhost --port $(( BASH_REMATCH[1] + 1 )))
+else
+  if ! xcrun simctl list -j devices | jq -e --arg u "$UDID" --arg p "sf-$JOB-" '[.devices[][] | select(.udid == $u and (.name | startswith($p)))] | length > 0' >/dev/null; then
+    echo "Simulator $UDID gehört nicht zu diesem Job. Lege einen mit factory-simulator create an." >&2
+    exit 2
+  fi
+  TARGET=(--device "$UDID")
 fi
 command -v maestro >/dev/null || { echo "Maestro ist nicht installiert (siehe scripts/install-mac.sh)." >&2; exit 2; }
 
@@ -27,8 +37,8 @@ OUT="$FACTORY_WORK/flow-results/$NAME"
 rm -rf "$OUT"; mkdir -p "$OUT"
 export MAESTRO_CLI_NO_ANALYTICS=1 MAESTRO_CLI_ANALYSIS_NOTIFICATION_DISABLED=true MAESTRO_DISABLE_UPDATE_CHECK=true
 # Screenshots (takeScreenshot und die automatischen bei Fehlern) landen sonst unter ~/.maestro/tests/<zeit>/
-cd "$OUT"
-maestro --device "$UDID" test "$FLOWS" --format junit --output "$OUT/report.xml" \
+cd "$OUT" || exit 2
+maestro "${TARGET[@]}" test "$FLOWS" --format junit --output "$OUT/report.xml" \
   --test-output-dir "$OUT" --debug-output "$OUT/debug" > "$OUT/maestro.log" 2>&1
 CODE=$?
 

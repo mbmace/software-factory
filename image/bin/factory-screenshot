@@ -2,12 +2,14 @@
 # Macht einen Screenshot und lädt ihn nach GitHub hoch, damit er im Pull Request angezeigt werden kann.
 # Gibt eine Markdown-Bildzeile aus.
 #
-#   factory-screenshot --simulator <udid|booted> <name> ["<bildunterschrift>"]   iOS-Simulator (factory-simulator)
+#   factory-screenshot --simulator <udid> <name> ["<bildunterschrift>"]           iOS-Simulator (factory-simulator)
+#   factory-screenshot --emulator <seriennummer> <name> ["<bildunterschrift>"]    Android-Emulator (factory-emulator)
 #   factory-screenshot <url> <name> ["<bildunterschrift>"] [--width 1280] [--height 800]   Webseite (headless Chromium)
 set -euo pipefail
 
 MODE=web
 if [ "${1:-}" = "--simulator" ]; then MODE=simulator; TARGET="${2:?Simulator fehlt (UDID aus factory-simulator create)}"; shift 2
+elif [ "${1:-}" = "--emulator" ]; then MODE=emulator; TARGET="${2:?Emulator fehlt (aus factory-emulator create)}"; shift 2
 else TARGET="${1:?URL fehlt}"; shift; fi
 NAME="${1:?Name fehlt}"; CAPTION="${2:-$NAME}"
 shift; [ $# -gt 0 ] && [[ "$1" != --* ]] && shift
@@ -23,6 +25,8 @@ FILE="$FACTORY_WORK/screenshots/$SLUG.png"
 
 if [ "$MODE" = "simulator" ]; then
   xcrun simctl io "$TARGET" screenshot --type=png "$FILE" >/dev/null
+elif [ "$MODE" = "emulator" ]; then
+  ANDROID_ADB_SERVER_PORT="${ANDROID_ADB_SERVER_PORT:-5038}" adb -s "$TARGET" exec-out screencap -p > "$FILE"
 else
   node -e '
   const { chromium } = require("playwright");
