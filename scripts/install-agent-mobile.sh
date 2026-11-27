@@ -17,6 +17,8 @@ IMAGE="${IMAGE:-system-images;android-$API;google_apis;arm64-v8a}"
 MIN_FREE_GB="${MIN_FREE_GB:-15}"
 
 [ "$(id -u)" -eq 0 ] || { echo "Bitte mit sudo ausführen: sudo $0"; exit 1; }
+# Aus einem Ordner starten, den factory-agent lesen darf: sonst meldet jeder Aufruf als Agent getcwd-Fehler
+cd /
 RUNNER="${SUDO_USER:?Bitte mit sudo aus deinem eigenen Konto aufrufen}"
 id "$AGENT" >/dev/null 2>&1 || { echo "Nutzer $AGENT fehlt"; exit 1; }
 AGENT_HOME=$(eval echo "~$AGENT")

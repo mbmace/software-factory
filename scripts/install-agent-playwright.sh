@@ -12,6 +12,8 @@ AGENT="${AGENT:-factory-agent}"
 VERSION="${PLAYWRIGHT_VERSION:-1.65.1}"   # fester Stand für reproduzierbare Läufe
 [ "$(id -u)" -eq 0 ] || { echo "Bitte mit sudo ausführen: sudo $0"; exit 1; }
 id "$AGENT" >/dev/null 2>&1 || { echo "Nutzer $AGENT fehlt (./scripts/setup-mac.sh legt ihn an)"; exit 1; }
+# Aus einem Ordner starten, den factory-agent lesen darf: sonst meldet jeder Aufruf als Agent getcwd-Fehler
+cd /
 
 as_agent() { sudo -u "$AGENT" -H env PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin" bash -c "cd ~ && $1"; }
 as_agent 'command -v node >/dev/null' || { echo "node fehlt: brew install node"; exit 1; }

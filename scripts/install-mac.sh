@@ -17,6 +17,8 @@ SUDOERS=/etc/sudoers.d/software-factory
 MATT_SKILLS_REF=d65391149dbb5fe76478e76fa8d5122b2aa5a70e
 
 SRC="$(cd "$(dirname "$0")/.." && pwd)"
+# Aus einem Ordner starten, den factory-agent lesen darf: sonst meldet jeder Aufruf als Agent getcwd-Fehler
+cd /
 [ "$(id -u)" -eq 0 ] || { echo "Bitte mit sudo ausführen: sudo $0"; exit 1; }
 RUNNER="${SUDO_USER:?Bitte mit sudo aus deinem eigenen Konto aufrufen, nicht als root anmelden}"
 id "$AGENT" >/dev/null 2>&1 || { echo "Nutzer $AGENT fehlt. Anlegen: sudo sysadminctl -addUser $AGENT -fullName \"Factory Agent\" -password -"; exit 1; }

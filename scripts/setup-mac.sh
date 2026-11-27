@@ -48,7 +48,7 @@ chmod 700 "$HOME"
 ok "dein Home ist für andere Nutzer gesperrt"
 
 say "Claude Code und Maestro für $AGENT"
-as_agent() { sudo -u "$AGENT" -H bash -c "cd ~ && $1"; }
+as_agent() { (cd / && sudo -u "$AGENT" -H bash -c "cd ~ && $1"); }   # von / aus: dein Home ist für den Agenten gesperrt
 if as_agent 'test -x ~/.local/bin/claude'; then ok "Claude Code vorhanden"
 else as_agent 'curl -fsSL https://claude.ai/install.sh | bash' >/dev/null && ok "Claude Code installiert"; fi
 if as_agent 'test -x ~/.maestro/bin/maestro'; then ok "Maestro vorhanden"
