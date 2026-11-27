@@ -88,8 +88,9 @@ export function loadConfig(path = CONFIG_PATH): Config {
   };
 }
 
-async function run(cmd: string[], opts: { input?: string; env?: Record<string, string>; timeoutMs?: number } = {}): Promise<string> {
+async function run(cmd: string[], opts: { input?: string; env?: Record<string, string>; timeoutMs?: number; cwd?: string } = {}): Promise<string> {
   const proc = Bun.spawn(cmd, {
+    cwd: opts.cwd,
     stdin: opts.input !== undefined ? new Blob([opts.input]) : "ignore",
     stdout: "pipe", stderr: "pipe",
     env: { ...process.env, ...opts.env },
@@ -105,9 +106,10 @@ async function run(cmd: string[], opts: { input?: string; env?: Record<string, s
   return out;
 }
 const gh = (args: string[], input?: string) => run(["gh", ...args], { input });
-/** sf-job als factory-agent. sudo setzt die Umgebung zurück, Werte gehen deshalb nur über die Standardeingabe. */
+/** sf-job als factory-agent. sudo setzt die Umgebung zurück, Werte gehen deshalb nur über die Standardeingabe.
+ *  Start in "/": Aus deinem gesperrten Home heraus meldet die Shell des Agenten sonst getcwd-Fehler. */
 const sfJob = (cfg: Config, args: string[], input?: string) =>
-  run(["sudo", "-n", "-H", "-u", cfg.agentUser, cfg.sfJob, ...args], { input: input ?? "" });
+  run(["sudo", "-n", "-H", "-u", cfg.agentUser, cfg.sfJob, ...args], { input: input ?? "", cwd: "/" });
 
 // ---------- Dateien aus Job-Ordnern ----------
 // Der Agent kann in seinem Job-Ordner beliebige Dateien anlegen, auch Symlinks auf deine Dateien.

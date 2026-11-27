@@ -70,7 +70,7 @@ echo "Prüfung:"
 ok()   { echo "  ✓ $*"; }
 warn() { echo "  ! $*"; }
 [ "$(stat -f %Lp "$RUNNER_HOME")" = "700" ] && ok "dein Home ist für andere Nutzer gesperrt" || warn "dein Home ist für andere lesbar: chmod 700 $RUNNER_HOME"
-sudo -u "$RUNNER" -n sudo -n -H -u "$AGENT" "$LIBEXEC/sf-job" rm _selftest && ok "du kannst sf-job als $AGENT starten" || warn "sf-job lässt sich nicht als $AGENT starten"
+sudo -u "$RUNNER" -n sudo -n -H -u "$AGENT" "$LIBEXEC/sf-job" rm sf-selftest && ok "du kannst sf-job als $AGENT starten" || warn "sf-job lässt sich nicht als $AGENT starten"
 sudo -u "$RUNNER" test -r "$AGENT_HOME/jobs" && ok "Job-Ordner für dich lesbar" || warn "$AGENT_HOME/jobs ist für dich nicht lesbar (Rechte von $AGENT_HOME prüfen)"
 AGENT_PATH="$AGENT_HOME/.local/bin:$AGENT_HOME/.maestro/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"
 for t in claude gh jq git node maestro; do

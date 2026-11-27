@@ -150,12 +150,12 @@ test("factory-verify: grün nur, wenn alle Checks bestehen", () => {
 
 import { finish } from "./main.ts";
 
-type Call = { cmd: string[]; stdin: string };
+type Call = { cmd: string[]; stdin: string; cwd?: string };
 const calls: Call[] = [];
 let headSha = "abc1234";
 (globalThis as any).Bun = {
   spawn(cmd: string[], opts: any) {
-    const call: Call = { cmd, stdin: "" };
+    const call: Call = { cmd, stdin: "", cwd: opts.cwd };
     calls.push(call);
     let out = "";
     if (cmd[0] === "gh" && cmd[1] === "issue" && cmd[2] === "view") out = JSON.stringify(issue([]));
@@ -256,6 +256,7 @@ test("sf-job wird nur als factory-agent ohne Passwortabfrage aufgerufen", async 
   const r = await finishRun("accept", { "status.json": '{"status":"review"}', "claude.jsonl": result() });
   const call = calls.find((x) => x.cmd[0] === "sudo")!;
   assert.deepEqual(call.cmd.slice(0, 6), ["sudo", "-n", "-H", "-u", "factory-agent", "/x/sf-job"]);
+  assert.equal(call.cwd, "/", "aus / starten, nicht aus dem gesperrten Home");
   assert.ok(r);
 });
 
