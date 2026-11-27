@@ -56,9 +56,11 @@ if [ ! -x "$SDK/cmdline-tools/latest/bin/sdkmanager" ]; then
     [ -x "$c/bin/sdkmanager" ] && { SRC="$c"; break; }
   done
   [ -n "$SRC" ] || { echo "Keine Android-Kommandozeilenwerkzeuge gefunden: brew install --cask android-commandlinetools"; exit 1; }
-  mkdir -p "$SDK/cmdline-tools"
+  # Ordner als Agent anlegen, dann nur den Inhalt von cmdline-tools übernehmen (nie den ganzen Library-Ordner anfassen:
+  # dort liegen von macOS geschützte Ordner)
+  as_agent mkdir -p "$SDK/cmdline-tools/latest"
   rsync -a "$SRC/" "$SDK/cmdline-tools/latest/"
-  chown -R "$AGENT":staff "$AGENT_HOME/Library"
+  chown -R "$AGENT":staff "$SDK/cmdline-tools"
 fi
 yes | as_agent sdkmanager --sdk_root="$SDK" --licenses >/dev/null 2>&1 || true
 as_agent sdkmanager --sdk_root="$SDK" --install "cmdline-tools;latest" "platform-tools" "emulator" \
