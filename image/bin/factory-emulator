@@ -25,15 +25,20 @@ EMU="$ANDROID_HOME/emulator/emulator"
 AVDM="$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager"
 say() { echo "[factory-emulator] $*" >&2; }
 
-# Installierte Images, älteste zuerst: <api> <paket>
+# Installierte Images, älteste zuerst: <api> <paket>. Bei gleicher API stehen Play-Store-Images vorn, damit die
+# Auswahl (letzte Zeile) eins ohne Play Store nimmt: Play-Store-Images verlangen eine adb-Autorisierung, die beim
+# Start nicht zuverlässig klappt ("device unauthorized", Emulator gilt dann nie als hochgefahren).
 images() {
-  local d api tag
+  local d api tag rank
   for d in "$ANDROID_HOME"/system-images/android-*/*/arm64-v8a; do
     [ -f "$d/system.img" ] || [ -f "$d/source.properties" ] || continue
     api=$(basename "$(dirname "$(dirname "$d")")"); api=${api#android-}
     tag=$(basename "$(dirname "$d")")
-    echo "$api system-images;android-$api;$tag;arm64-v8a"
-  done | sort -t. -k1,1n -k2,2n
+    case "$tag" in *playstore*) rank=0 ;; *) rank=1 ;; esac
+    # Sortierschlüssel: Hauptversion, Unterversion (36 < 36.1 < 37), Rang
+    printf '%s %s %s %s %s\n' "${api%%.*}" "$( [[ "$api" == *.* ]] && echo "${api#*.}" || echo 0 )" "$rank" "$api" \
+      "system-images;android-$api;$tag;arm64-v8a"
+  done | sort -n -k1,1 -k2,2 -k3,3 | cut -d' ' -f4,5
 }
 
 port_free() { ! lsof -nP -iTCP:"$1" -sTCP:LISTEN >/dev/null 2>&1 && ! lsof -nP -iTCP:"$(($1 + 1))" -sTCP:LISTEN >/dev/null 2>&1; }

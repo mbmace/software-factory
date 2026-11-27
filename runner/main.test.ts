@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import {
@@ -574,7 +574,7 @@ test("factory-verify nutzt einen laufenden Simulator des Jobs und legt ohne Beda
 
 function fakeSdk(t: ReturnType<typeof fakeTools>) {
   const sdk = join(t.d, "sdk");
-  for (const img of ["android-35/google_apis/arm64-v8a", "android-36/google_apis_playstore/arm64-v8a", "android-36/google_apis/x86_64"]) {
+  for (const img of ["android-35/google_apis/arm64-v8a", "android-36/google_apis_playstore/arm64-v8a", "android-36/google_apis/x86_64", "android-36.1/google_apis_playstore/arm64-v8a", "android-36.1/google_apis/arm64-v8a"]) {
     mkdirSync(join(sdk, "system-images", img), { recursive: true });
     writeFileSync(join(sdk, "system-images", img, "source.properties"), "x");
   }
@@ -597,7 +597,8 @@ test("factory-emulator create: neuestes arm64-Image, pixel_8, Port ab 5600, dele
     assert.equal(r.status, 0, r.stderr);
     const serial = r.stdout.trim();
     assert.match(serial, /^emulator-56\d\d$/);
-    assert.match(t.calls(), /avdmanager create avd -n sf-a__b__7-1 -k system-images;android-36;google_apis_playstore;arm64-v8a -d pixel_8/);
+    // Neueste API (36.1 vor 36), dort das Image ohne Play Store
+    assert.match(t.calls(), /avdmanager create avd -n sf-a__b__7-1 -k system-images;android-36\.1;google_apis;arm64-v8a -d pixel_8/);
     assert.match(t.calls(), new RegExp(`emulator -avd sf-a__b__7-1 -port ${serial.slice(9)} -no-window`));
     assert.ok(existsSync(join(t.work, "avd", "sf-a__b__7-1.avd")), "AVD liegt im Job-Ordner");
     assert.match(tool("factory-emulator", ["list"], env).stdout, new RegExp(`^sf-a__b__7-1\\t${serial}\\tläuft$`, "m"));
@@ -618,6 +619,11 @@ test("factory-emulator create: API wählbar, unbekanntes Gerät und fehlendes Im
   const none = tool("factory-emulator", ["create", "--api", "21"], env);
   assert.equal(none.status, 1); assert.match(none.stderr, /Kein passendes System-Image/);
   assert.match(tool("factory-emulator", ["images"], env).stdout, /API 35 system-images;android-35;google_apis;arm64-v8a/);
+  // Mit --api: auch dort ohne Play Store, wenn vorhanden; sonst das Play-Store-Image
+  const t36 = fakeTools(); const e36 = fakeSdk(t36);
+  rmSync(join(e36.ANDROID_HOME, "system-images", "android-36.1"), { recursive: true });
+  tool("factory-emulator", ["create", "--api", "36"], e36); tool("factory-emulator", ["delete-all"], e36);
+  assert.match(t36.calls(), /-k system-images;android-36;google_apis_playstore;arm64-v8a /);
   assert.doesNotMatch(tool("factory-emulator", ["images"], env).stdout, /x86_64/);
 });
 
