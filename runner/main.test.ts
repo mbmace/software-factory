@@ -535,3 +535,37 @@ test("factory-flow: alle bestanden heißt Exit 0", () => {
   assert.match(r.stdout, /✅ S-1\n✅ S-2/);
   assert.match(r.stdout, /Alle Abläufe bestanden/);
 });
+
+// ---------- factory-verify mit Simulator ----------
+
+function simVerifyRepo(t: ReturnType<typeof fakeTools>, setup: object) {
+  const repo = join(t.work, "repo");
+  mkdirSync(join(repo, ".factory"), { recursive: true });
+  writeFileSync(join(repo, ".factory", "setup.json"), JSON.stringify(setup));
+  const git = (...a: string[]) => spawnSync("git", ["-C", repo, ...a], { encoding: "utf8" });
+  git("init", "-q"); git("add", "-A");
+  git("-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "x");
+  return repo;
+}
+
+test("factory-verify gibt iOS-Checks den Simulator des Jobs als Ziel", () => {
+  const t = fakeTools();
+  simVerifyRepo(t, { simulator: { device: "iPhone 17 Pro" }, checks: { test: 'echo "$FACTORY_DESTINATION|$FACTORY_DERIVED_DATA" > "$FACTORY_WORK/seen"' } });
+  const r = tool("factory-verify", [], { ...t.env, PATH: `${BIN}:${t.env.PATH}` });
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.match(t.calls(), /simctl create sf-template-iPhone-17-Pro-26\.5 dt\.17pro/);
+  assert.match(readFileSync(join(t.work, "seen"), "utf8").trim(), new RegExp(`^id=UDID-\\d+\\|${t.work}/DerivedData$`));
+});
+
+test("factory-verify nutzt einen laufenden Simulator des Jobs und legt ohne Bedarf keinen an", () => {
+  const t = fakeTools([{ name: "sf-a__b__7-1", udid: "RUN", state: "Booted" }]);
+  simVerifyRepo(t, { checks: { test: 'echo "$FACTORY_DESTINATION" > "$FACTORY_WORK/seen"' } });
+  assert.equal(tool("factory-verify", [], { ...t.env, PATH: `${BIN}:${t.env.PATH}` }).status, 0);
+  assert.equal(readFileSync(join(t.work, "seen"), "utf8").trim(), "id=RUN");
+  assert.doesNotMatch(t.calls(), /simctl (create|clone)/);
+
+  const web = fakeTools();
+  simVerifyRepo(web, { checks: { lint: "true" } });
+  assert.equal(tool("factory-verify", [], { ...web.env, PATH: `${BIN}:${web.env.PATH}` }).status, 0);
+  assert.doesNotMatch(web.calls(), /simctl/);
+});

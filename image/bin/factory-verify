@@ -23,6 +23,21 @@ if ! CHECKS=$(jq -er '.checks | select(type == "object") | to_entries | map(sele
   exit 2
 fi
 
+# iOS-Checks: Simulator des Jobs als Ziel. Nur wenn ein Check $FACTORY_DESTINATION nutzt; ein laufender
+# Simulator des Jobs wird wiederverwendet, sonst einer angelegt (Gerät/Version optional unter "simulator" in setup.json).
+if printf '%s' "$CHECKS" | grep -q 'FACTORY_DESTINATION' && [ -z "${FACTORY_DESTINATION:-}" ]; then
+  UDID=$(factory-simulator list 2>/dev/null | awk -F'\t' '$3 == "Booted" { print $2; exit }')
+  if [ -z "$UDID" ]; then
+    SIM_ARGS=()
+    DEV=$(jq -r '.simulator.device // empty' .factory/setup.json); [ -n "$DEV" ] && SIM_ARGS+=(--device "$DEV")
+    RT=$(jq -r '.simulator.runtime // empty' .factory/setup.json); [ -n "$RT" ] && SIM_ARGS+=(--runtime "$RT")
+    UDID=$(factory-simulator create ${SIM_ARGS[@]+"${SIM_ARGS[@]}"}) || { echo "Kein Simulator für die Checks verfügbar." >&2; exit 2; }
+  fi
+  export FACTORY_DESTINATION="id=$UDID"
+  echo "Simulator für die Checks: $UDID"
+fi
+export FACTORY_DERIVED_DATA="${FACTORY_DERIVED_DATA:-$WORKDIR/DerivedData}"
+
 SHA=$(git rev-parse HEAD)
 RESULTS="[]"; FAILED=0
 MD="| Check | Befehl | Ergebnis |\n|---|---|---|\n"

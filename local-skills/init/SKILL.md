@@ -46,7 +46,7 @@ Options: file/link from the user, a short description (colors, fonts, feel), or 
 ## Write the Documents (show each draft, save after approval)
 
 1. **`docs/PRD.md`**: Vision, Zielgruppe, Kernfunktionen (2–3 sentences, no feature table), Erfolgskriterien, Rahmenbedingungen (incl. `Datenschutz:` and `Hosting:` lines), Nicht-Ziele.
-2. **`docs/stack.md`**: fill every line of the template. Under **Stack-Packs** list the factory packs that apply (`nextjs`, `supabase`, … — only names that exist in the Software Factory repo under `workflows/starter-kit/stacks/`; if none fits, write "keine" and put the key conventions directly under **Konventionen**).
+2. **`docs/stack.md`**: fill every line of the template. Under **Stack-Packs** list the factory packs that apply (`nextjs`, `supabase`, `ios`, … — only names that exist in the Software Factory repo under `workflows/starter-kit/stacks/`; if none fits, write "keine" and put the key conventions directly under **Konventionen**).
 3. **`docs/design-system.md`**
 4. **`features/INDEX.md`**: feature map. Each feature = one testable, deployable unit (Single Responsibility). Columns: ID (`PROJ-1` …), Feature, Status `Roadmap`, Ordner (empty for now). Under the table: **Bau-Reihenfolge** with priorities and dependencies (`P0: PROJ-1 → PROJ-2 · P1: PROJ-3 (braucht PROJ-2)`). Update "Nächste freie ID".
    - Project setup (installing the framework, creating a database project, environment variables) is **not a feature**. You do it in the next step.
@@ -55,7 +55,7 @@ Options: file/link from the user, a short description (colors, fonts, feel), or 
 ## Set Up the Project Skeleton
 After the documents are approved:
 1. **Scaffold the stack** with its official generator into the repo root (e.g. `npx create-next-app@latest . --ts --tailwind --eslint --app --src-dir --use-npm --yes`, `uv init`, `composer create-project laravel/laravel .`). Keep the existing `docs/`, `features/`, `.factory/`, `CLAUDE.md`, `README.md`. Set up the test framework from the stack decision with one passing example test.
-2. **Fill `.factory/setup.json`** for this stack. Every command must work on a fresh Linux machine after `install`:
+2. **Fill `.factory/setup.json`** for this stack. Every command must work on the factory Mac (macOS, Xcode, Homebrew, own user without admin rights) after `install`. For iOS apps take the `setup.json` from the `ios` stack pack (checks use `$FACTORY_DESTINATION` and `$FACTORY_DERIVED_DATA`). Web example:
    ```json
    {
      "install": "npm ci",
@@ -64,15 +64,9 @@ After the documents are approved:
      "checks": { "lint": "npm run lint", "typecheck": "npx tsc --noEmit", "test": "npm test", "build": "npm run build" }
    }
    ```
-   `dev` and `preview` must listen on `$PORT` and on all interfaces (`0.0.0.0`). Remove the `_hinweis` key.
+   `dev` must listen on `$PORT`. Remove the `_hinweis` key.
 3. **Run every check once locally** and fix until all pass.
-4. **Runtime not covered by the factory?** The factory job image has Node and Python (uv). For anything else (PHP, Ruby, Go, Java …) create `.factory/Dockerfile`:
-   ```dockerfile
-   FROM software-factory-job:latest
-   USER root
-   RUN apt-get update && apt-get install -y --no-install-recommends php-cli composer && rm -rf /var/lib/apt/lists/*
-   USER pwuser
-   ```
+4. **Tools not on the factory Mac?** Anything beyond Xcode, Node and the Homebrew tools must be installed once by the user (system-wide via Homebrew, or in the home of `factory-agent`). Name the exact command in `docs/stack.md` under **Voraussetzungen** and tell the user.
 5. **Backend accounts** (e.g. a Supabase project): do not create them yourself. Give the user a short checklist (create project, region `eu-central-1` for EU users, put keys into `.env.local`, never commit secrets) and note in `docs/stack.md` which environment variables the app expects.
 
 ## Checklist Before Completion
@@ -81,7 +75,7 @@ After the documents are approved:
 - [ ] `features/INDEX.md` with feature map, build order, next free ID
 - [ ] Stack scaffolded, test framework with one green test
 - [ ] `.factory/setup.json` filled, all checks pass locally
-- [ ] `.factory/Dockerfile` if the runtime needs it
+- [ ] Extra tools for the factory Mac named in `docs/stack.md`
 - [ ] Backend checklist given to the user if there is a backend
 
 ## Handoff
