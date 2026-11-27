@@ -5,7 +5,7 @@ Baut auf dem [AI Engineering Kit](https://www.npmjs.com/package/create-ai-eng-ap
 ## Aufgabenteilung
 
 - **Du (lokal mit Claude Code):** Projekt mit `npx create-ai-eng-app` anlegen (oder mit `add` in ein bestehendes holen), `/verify-setup`, `/init`, einmal `/factory-setup`. Pro Feature `/write-spec` (Kit), Spec prüfen, pushen, `/to-factory PROJ-X`.
-- **Factory (auf dem Server, ohne dich):** Prüfung der Spec, dann `/architecture` → `/tasks` → `/build` → `/qa` auf dem Branch `factory/<nummer>`, Pull Request mit Belegen, unabhängige Abnahme im Browser.
+- **Factory (auf deinem Mac, ohne dich):** Prüfung der Spec, dann `/architecture` → `/tasks` → `/build` → `/qa` auf dem Branch `factory/<nummer>`, Pull Request mit Belegen, unabhängige Abnahme in der App bzw. im Browser.
 - **Du:** Pull Request prüfen und mergen, danach lokal `/deploy` (Go-live, Datenbank, Tag, `INDEX.md` → `Deployed`), bei Bedarf `/e2e-tests`, `/security-check`, `/cleanup`.
 
 Die Phasen mit Rückfragen an den Menschen (`/init`, `/write-spec`, `/refine`, `/dsgvo`) und alles, was live geht (`/deploy`, `/security-check`), bleiben bei dir. Die Factory übernimmt nur, was das Kit zwischen fertiger Spec und geprüftem Ergebnis macht.
@@ -33,7 +33,7 @@ docs/stacks/, docs/kit/       Stack-Packs und Guides des Kits
   1. Schritt **Architektur** → `/architecture` (`design.md`) und `/tasks` (`tasks.md`), ohne Freigabe-Schleife
   2. Schritt **Umsetzung** → `/build` (Levels, `[P]`-Aufgaben parallel in Sub-Agents)
   3. Schritt **Tests** → `/qa` (`qa-report.md`), Bugs mit Critical/High über `/build` beheben, dann `factory-verify`, PR, `built`
-- **Abnahme** (eigener Lauf, neuer Agent): Spec, Testszenarien, PR-Branch. Jedes Szenario im Browser. Bestanden → **Review**, sonst zurück in den Bau (max. 2 Runden).
+- **Abnahme** (eigener Lauf, neuer Agent): Spec, Testszenarien, PR-Branch. Jedes Szenario in der App (Simulator mit Maestro) bzw. im Browser. Bestanden → **Review**, sonst zurück in den Bau (max. 2 Runden).
 
 ## Status in `features/INDEX.md`
 

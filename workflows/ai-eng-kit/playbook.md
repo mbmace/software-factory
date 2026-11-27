@@ -25,7 +25,7 @@ Deine Umgebung:
 4. **Die Spec ist der Vertrag.** `spec.md` schreibt der Mensch. Du änderst sie nie, auch nicht über `/refine`.
 5. **Nie selbst mergen.** Kein `gh pr merge`, kein Auto-Merge, kein Push auf den Standard-Branch.
 6. **Belege statt Behauptungen.** Vor dem Review läuft `factory-verify` auf dem finalen, gepushten Commit. Bei sichtbaren Änderungen Screenshots mit `factory-screenshot`.
-7. **Nur aufräumen, was du gestartet hast.** Dev-Server auf freiem Port starten, PID merken, vor dem Ende stoppen. Nie Prozesse per Name beenden.
+7. **Nur aufräumen, was du gestartet hast.** Dev-Server auf freiem Port starten, PID merken, vor dem Ende stoppen. Nie Prozesse per Name beenden. Simulatoren nur über `factory-simulator`.
 8. **Technisch festgefahren heißt `failed`:** drei Fix-Runden am selben Fehler, kaputte Toolchain, Sackgasse → `factory-report failed "<Grund>"` und beenden.
 
 ## Factory-Modus für die Kit-Skills (Vorrang vor den Skills)
@@ -71,7 +71,7 @@ Ziel: eine klare Entscheidung in wenigen Minuten. **Kein Code, keine Commits, ke
 
 **Testszenarien für die Abnahme** (nur bei `approved`)
 - Schreibe sie nach `$FACTORY_SCENARIOS/scenarios.md`. Dieser Ordner liegt **außerhalb des Repos**. Der Entwickler-Agent sieht ihn nie, nur die spätere Abnahme. Nichts davon ins Repo, in Commits oder Kommentare schreiben.
-- Pro AC und EC (bzw. pro Bug) mindestens ein Szenario. Jedes Szenario mit ID (`S-1` …), Bezug (`AC-2`, `EC-1`), Ausgangslage, konkreten Schritten im Browser bzw. Aufruf, erwartetem Ergebnis.
+- Pro AC und EC (bzw. pro Bug) mindestens ein Szenario. Jedes Szenario mit ID (`S-1` …), Bezug (`AC-2`, `EC-1`), Ausgangslage, konkreten Schritten in der App (bei Web-Apps im Browser), erwartetem Ergebnis.
 - Formuliere aus Sicht eines Nutzers, ohne Wissen über die spätere Umsetzung (keine Dateinamen, keine Funktionsnamen).
 
 Danach beendest du die Arbeit.
@@ -116,8 +116,11 @@ Zwischenstände meldest du in dieser Phase nicht. Am Ende meldest du genau einma
 
 1. Lies die Spec (`spec.md` im Feature-Ordner) und die Testszenarien unter `$FACTORY_SCENARIOS/scenarios.md`. Fehlen die Szenarien, leite sie selbst aus AC und EC ab und vermerke das im Bericht.
 2. Du bist auf dem Branch des Pull Requests. Führe `factory-verify` aus.
-3. Starte die App (`.factory/setup.json` → `dev`) auf einem freien Port und teste **jedes Szenario selbst im Browser** (Playwright-Skript mit Node, Chromium ist installiert). Halte wichtige Zustände mit `factory-screenshot` fest.
-4. Prüfe zusätzlich kurz auf Offensichtliches: Konsolenfehler, kaputte Darstellung auf 375px, Eingaben, die die App zum Absturz bringen.
+3. Starte die App und teste **jedes Szenario selbst**:
+   - **iOS-App:** eigenen Simulator mit `factory-simulator create`, App dafür bauen (`xcodebuild build … -destination "id=<udid>" -derivedDataPath "$FACTORY_DERIVED_DATA"`) und installieren (`xcrun simctl install <udid> <pfad>/<App>.app`). Schreibe pro Szenario einen Maestro-Ablauf nach `$FACTORY_WORK/flows/S-<n>.yaml` (nie ins Repo; `appId` ist die Bundle-ID; Schritte wie `launchApp`, `tapOn`, `inputText`, `assertVisible`, `takeScreenshot`) und führe alle mit `factory-flow <udid> "$FACTORY_WORK/flows"` aus. Schlägt ein Ablauf fehl, prüfe am Screenshot, ob der Fehler in der App liegt oder im Ablauf. Nur Fehler der App sind Befunde.
+   - **Web-App:** `.factory/setup.json` → `dev` auf einem freien Port, jedes Szenario im Browser (Playwright-Skript mit Node).
+   Halte wichtige Zustände mit `factory-screenshot` fest (`--simulator <udid>` bei Apps).
+4. Prüfe zusätzlich kurz auf Offensichtliches: Abstürze und Fehler im Protokoll, Darstellung auf einem kleinen Gerät (`--device "iPhone 17e"` bzw. 375px), Dark Mode, Eingaben, die die App zum Absturz bringen.
 5. Schreibe den **Abnahmebericht** in eine Datei: pro Szenario ✅ / ❌ mit einem Satz Begründung, gefundene Probleme mit Schritten zum Nachstellen, Checks, Screenshots.
 6. Entscheidung:
    - **Alle Szenarien bestanden, keine schweren Probleme** → `factory-report accepted "<1–2 Sätze>" --pr <url> --body-file <bericht>`

@@ -70,16 +70,19 @@ warn() { echo "  ! $*"; }
 [ "$(stat -f %Lp "$RUNNER_HOME")" = "700" ] && ok "dein Home ist für andere Nutzer gesperrt" || warn "dein Home ist für andere lesbar: chmod 700 $RUNNER_HOME"
 sudo -u "$RUNNER" -n sudo -n -H -u "$AGENT" "$LIBEXEC/sf-job" rm _selftest && ok "du kannst sf-job als $AGENT starten" || warn "sf-job lässt sich nicht als $AGENT starten"
 sudo -u "$RUNNER" test -r "$AGENT_HOME/jobs" && ok "Job-Ordner für dich lesbar" || warn "$AGENT_HOME/jobs ist für dich nicht lesbar (Rechte von $AGENT_HOME prüfen)"
-AGENT_PATH="$AGENT_HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"
-for t in claude gh jq git node; do
+AGENT_PATH="$AGENT_HOME/.local/bin:$AGENT_HOME/.maestro/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"
+for t in claude gh jq git node maestro; do
   if sudo -u "$AGENT" -H env PATH="$AGENT_PATH" sh -c "command -v $t" >/dev/null 2>&1; then ok "$AGENT findet $t"
   else
     case "$t" in
       claude) warn "$AGENT hat kein Claude Code: sudo -u $AGENT -H bash -c 'curl -fsSL https://claude.ai/install.sh | bash'" ;;
+      maestro) warn "$AGENT hat kein Maestro (für die Abnahme von Apps): sudo -u $AGENT -H bash -c 'curl -fsSL https://get.maestro.mobile.dev | bash'" ;;
       *) warn "$AGENT findet $t nicht: brew install $t" ;;
     esac
   fi
 done
+ls /opt/homebrew/opt/openjdk*/libexec/openjdk.jdk/Contents/Home/bin/java >/dev/null 2>&1 || /usr/libexec/java_home >/dev/null 2>&1 \
+  && ok "Java für Maestro vorhanden" || warn "Java fehlt (für Maestro): brew install openjdk@17"
 sudo -u "$AGENT" -H xcodebuild -version >/dev/null 2>&1 && ok "$AGENT kann Xcode benutzen" || warn "$AGENT kann xcodebuild nicht ausführen (Xcode-Lizenz bestätigt? sudo xcodebuild -license accept)"
 command -v bun >/dev/null 2>&1 || [ -x "$RUNNER_HOME/.bun/bin/bun" ] && ok "bun für den Runner vorhanden" || warn "bun fehlt (für den Runner): brew install oven-sh/bun/bun"
 echo

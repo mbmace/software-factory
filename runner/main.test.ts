@@ -481,3 +481,57 @@ test("sf-job kill löscht die Simulatoren des Jobs, fremde nicht", () => {
   assert.match(t.calls(), /simctl delete U1/);
   assert.doesNotMatch(t.calls(), /delete U2/);
 });
+
+// ---------- factory-flow (Maestro als Attrappe) ----------
+
+function fakeMaestro(t: ReturnType<typeof fakeTools>, exit: number, report: string) {
+  writeFileSync(join(t.d, "maestro"), `#!/bin/bash
+echo "maestro $* | cwd=$(pwd)" >> "${t.d}/calls.log"
+out=""; while [ $# -gt 0 ]; do [ "$1" = "--output" ] && out="$2"; shift; done
+cat > "$out" <<'XML'
+${report}
+XML
+printf 'PNG' > start.png
+exit ${exit}
+`, { mode: 0o755 });
+}
+const REPORT_MIXED = `<?xml version="1.0"?>
+<testsuites><testsuite name="Test Suite" tests="2" failures="1">
+<testcase id="S-1" name="S-1" classname="S-1" time="3.1"/>
+<testcase id="S-2" name="S-2" classname="S-2" time="2.0"><failure>Element not found: Weiter</failure></testcase>
+</testsuite></testsuites>`;
+
+test("factory-flow lehnt Simulatoren ab, die nicht zum Job gehören", () => {
+  const t = fakeTools([{ name: "Mein iPhone", udid: "MINE" }, { name: "sf-a__b__70-1", udid: "OTHER" }]);
+  fakeMaestro(t, 0, REPORT_MIXED);
+  mkdirSync(join(t.work, "flows"));
+  for (const u of ["MINE", "OTHER", "NOPE"]) {
+    const r = tool("factory-flow", [u, join(t.work, "flows")], t.env);
+    assert.equal(r.status, 2, u);
+  }
+  assert.doesNotMatch(t.calls(), /^maestro/m);
+});
+
+test("factory-flow führt Maestro auf dem Job-Simulator aus und fasst das Ergebnis zusammen", () => {
+  const t = fakeTools([{ name: "sf-a__b__7-1", udid: "U1" }]);
+  fakeMaestro(t, 1, REPORT_MIXED);
+  mkdirSync(join(t.work, "flows"));
+  const r = tool("factory-flow", ["U1", join(t.work, "flows"), "abnahme"], t.env);
+  assert.equal(r.status, 1, "Fehlschlag muss durchgereicht werden");
+  assert.match(r.stdout, /^✅ S-1$/m);
+  assert.match(r.stdout, /^❌ S-2$/m);
+  assert.match(r.stdout, /1 Screenshots/);
+  const out = join(t.work, "flow-results", "abnahme");
+  assert.ok(existsSync(join(out, "start.png")), "Screenshots landen im Ergebnisordner");
+  assert.match(t.calls(), new RegExp(`maestro --device U1 test ${join(t.work, "flows")} --format junit --output ${out}/report.xml \\| cwd=${out}`));
+});
+
+test("factory-flow: alle bestanden heißt Exit 0", () => {
+  const t = fakeTools([{ name: "sf-a__b__7-1", udid: "U1" }]);
+  fakeMaestro(t, 0, `<testsuites><testsuite><testcase name="S-1"/><testcase name="S-2"></testcase></testsuite></testsuites>`);
+  mkdirSync(join(t.work, "flows"));
+  const r = tool("factory-flow", ["U1", join(t.work, "flows")], t.env);
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.match(r.stdout, /✅ S-1\n✅ S-2/);
+  assert.match(r.stdout, /Alle Abläufe bestanden/);
+});

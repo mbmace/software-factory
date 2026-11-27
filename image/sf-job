@@ -17,8 +17,13 @@ FACTORY_HOME="${SF_HOME:-/usr/local/share/software-factory}"
 # macOS-sudo behält HOME des Aufrufers: das echte Home aus der Benutzerdatenbank nehmen
 HOME=$(eval echo "~$(id -un)"); export HOME
 ROOT="${SF_JOB_ROOT:-$HOME/jobs}"
-# Claude Code liegt im eigenen Home von factory-agent, alles andere systemweit (Homebrew, Xcode)
-export PATH="$FACTORY_HOME/bin:$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+# Claude Code und Maestro liegen im eigenen Home von factory-agent, alles andere systemweit (Homebrew, Xcode)
+export PATH="$FACTORY_HOME/bin:$HOME/.local/bin:$HOME/.maestro/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+# Java für Maestro (ab 17): Homebrew-JDK, sonst das Standard-JDK des Systems
+for jdk in /opt/homebrew/opt/openjdk@17 /opt/homebrew/opt/openjdk@21 /opt/homebrew/opt/openjdk; do
+  [ -x "$jdk/libexec/openjdk.jdk/Contents/Home/bin/java" ] && { export JAVA_HOME="$jdk/libexec/openjdk.jdk/Contents/Home"; break; }
+done
+[ -n "${JAVA_HOME:-}" ] || JAVA_HOME=$(/usr/libexec/java_home 2>/dev/null) && export JAVA_HOME
 
 XCRUN="${SF_XCRUN:-xcrun}"   # in Tests ersetzbar
 
