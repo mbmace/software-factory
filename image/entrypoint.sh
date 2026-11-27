@@ -15,6 +15,9 @@ WORKFLOW="${WORKFLOW:-starter-kit}"
 W="$FACTORY_WORK"
 # Testszenarien schreibt nur die Prüfung. In anderen Phasen legt der Runner sie bei Bedarf selbst hinein.
 [ "$PHASE" = "check" ] && mkdir -p "$FACTORY_SCENARIOS"
+# Build-Daten von Xcode pro Job; Simulatoren des Jobs am Ende immer löschen
+export FACTORY_DERIVED_DATA="$W/DerivedData"
+trap 'factory-simulator delete-all >/dev/null 2>&1 || true' EXIT
 
 # Jeder Job bekommt eigene Konfiguration für Claude Code, git und gh (statt eines frischen Containers)
 export CLAUDE_CONFIG_DIR="$W/claude-config" GIT_CONFIG_GLOBAL="$W/gitconfig" GH_CONFIG_DIR="$W/gh-config"

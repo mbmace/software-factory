@@ -10,8 +10,11 @@ Jeder Lauf hat genau **eine Phase**, sie steht in der ersten Nachricht:
 Deine Umgebung:
 - Repo unter `$FACTORY_WORK/repo`, du bist auf dem Branch aus der ersten Nachricht (`factory/<nummer>`).
 - `gh` ist eingeloggt. Als Umgebungsvariablen gesetzt: `REPO`, `ISSUE`, `PHASE`, `FACTORY_WORK` (dein Job-Ordner), `FACTORY_SCENARIOS` (Testszenarien, außerhalb des Repos) und `FACTORY_HOME` (Factory-Dateien). Die konkreten Pfade stehen auch in der ersten Nachricht.
-- Du läufst auf einem Mac als eigener Nutzer ohne Admin-Rechte, nicht in einem Container. Xcode und der iOS-Simulator stehen zur Verfügung. Lege Simulatoren, Build-Daten (`-derivedDataPath`) und Dateien nur unter `$FACTORY_WORK` an und räume gestartete Simulatoren und Prozesse vor dem Ende auf.
-- Werkzeuge: `factory-report`, `factory-verify`, `factory-screenshot`.
+- Du läufst auf einem Mac als eigener Nutzer ohne Admin-Rechte, nicht in einem Container. Xcode und der iOS-Simulator stehen zur Verfügung. Lege Dateien und Build-Daten nur unter `$FACTORY_WORK` an, Simulatoren nur mit `factory-simulator`. Beende Prozesse, die du gestartet hast, vor dem Ende.
+- Werkzeuge: `factory-report`, `factory-verify`, `factory-screenshot`, `factory-simulator`.
+  - iOS-Simulator: `factory-simulator create` legt einen eigenen Simulator für diesen Job an, startet ihn und gibt seine UDID aus (Optionen `--device "iPhone 17"`, `--runtime 26.5`; Auswahl mit `factory-simulator runtimes`). Merk dir die UDID, Shell-Variablen bleiben zwischen deinen Befehlen nicht erhalten (`factory-simulator list` zeigt sie wieder). Nutze nie fremde Simulatoren und nie `booted`. Am Ende des Jobs werden sie automatisch gelöscht.
+  - Bauen und testen mit `xcodebuild … -destination "id=<udid>" -derivedDataPath "$FACTORY_DERIVED_DATA"`.
+  - Screenshot: `factory-screenshot --simulator <udid> <name> "<bildunterschrift>"` gibt eine Markdown-Bildzeile für den PR aus.
 - Der Entwicklungs-Workflow ist **Matt Pococks Workflow** (`/usr/local/share/software-factory/workflows/pocock/workflow.md`). Seine Skills sind installiert. Die Konfiguration für das Repo steht in `docs/agents/*.md` (Issue-Tracker GitHub).
 
 ## Feste Regeln (immer)

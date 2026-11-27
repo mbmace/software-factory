@@ -1,0 +1,119 @@
+#!/usr/bin/env bash
+# factory-simulator: eigene iOS-Simulatoren pro Job. Sie heißen sf-<job>-<n> und werden am Ende des Jobs gelöscht.
+#
+#   factory-simulator create [--device "iPhone 17"] [--runtime 26.5]   Simulator anlegen und starten, gibt die UDID aus
+#   factory-simulator list                                              Simulatoren dieses Jobs
+#   factory-simulator delete-all                                        alle Simulatoren dieses Jobs löschen
+#   factory-simulator runtimes                                          verfügbare iOS-Versionen und Geräte
+#
+# Ohne --runtime: die neueste iOS-Version, die das Gerät unterstützt. Ohne --device: "iPhone 17", sonst das erste iPhone.
+# Pro Gerät und Version gibt es eine einmal gestartete Vorlage (sf-template-…). Kopien davon starten in Sekunden
+# statt in über einer Minute, weil die Ersteinrichtung des Simulators entfällt.
+set -euo pipefail
+
+: "${FACTORY_WORK:?FACTORY_WORK fehlt}"
+JOB=$(basename "$FACTORY_WORK")
+PREFIX="sf-$JOB-"
+REG="$FACTORY_WORK/simulators.txt"
+LOCK="${HOME}/.sf-simulator.lock"
+say() { echo "[factory-simulator] $*" >&2; }
+
+# Allgemeine iOS-Laufzeiten (ohne gerätespezifische wie iOS-27-2-iPhone19-4), älteste zuerst
+runtimes_json() {
+  xcrun simctl list -j runtimes available | jq '[.runtimes[]
+    | select(.platform == "iOS" and .isAvailable and (.identifier | test("SimRuntime\\.iOS-[0-9]+(-[0-9]+)*$")))]
+    | sort_by(.version | split(".") | map(tonumber))'
+}
+
+# Neueste passende Laufzeit mit dem Gerät $2 (leer = irgendein iPhone). Ausgabe: <runtime-id> <devicetype-id> <version> <gerätename>
+pick_with() {
+  runtimes_json | jq -r --arg v "$1" --arg d "$2" '
+    map(select($v == "" or .version == $v or (.version | startswith($v + "."))))
+    | map(. as $r | ($r.supportedDeviceTypes // []) | map(select(.productFamily == "iPhone" and ($d == "" or .name == $d))) as $m
+        | select($m | length > 0) | {rt: $r.identifier, dt: $m[0].identifier, v: $r.version, n: $m[0].name})
+    | last // empty | "\(.rt)\t\(.dt)\t\(.v)\t\(.n)"'
+}
+# Ohne Gerätewunsch: bevorzugt "iPhone 17", nur wenn keine Laufzeit es kennt, irgendein iPhone
+pick() {
+  if [ -n "$2" ]; then pick_with "$1" "$2"; return; fi
+  local sel; sel=$(pick_with "$1" "iPhone 17")
+  [ -n "$sel" ] && echo "$sel" || pick_with "$1" ""
+}
+
+udid_by_name() {
+  xcrun simctl list -j devices | jq -r --arg n "$1" '[.devices[][] | select(.name == $n) | .udid] | first // empty'
+}
+
+with_lock() {
+  # Vorlagen sind für alle Jobs gemeinsam: nur ein Job legt sie gleichzeitig an. Hängende Sperren (> 10 min) räumen.
+  local tries=0
+  until mkdir "$LOCK" 2>/dev/null; do
+    if [ -n "$(find "$LOCK" -maxdepth 0 -mmin +10 2>/dev/null)" ]; then rmdir "$LOCK" 2>/dev/null || true; continue; fi
+    tries=$((tries + 1)); [ $tries -gt 600 ] && { say "Sperre $LOCK bleibt belegt"; exit 1; }
+    sleep 1
+  done
+  local rc=0
+  "$@" || rc=$?
+  rmdir "$LOCK" 2>/dev/null || true
+  return $rc
+}
+
+ensure_template() {
+  local name="$1" dt="$2" rt="$3" udid
+  udid=$(udid_by_name "$name")
+  if [ -z "$udid" ]; then
+    say "Lege Vorlage $name an (einmalig, dauert etwa eine Minute)"
+    # Läuft unter with_lock ohne set -e: jeder Schritt wird selbst geprüft
+    udid=$(xcrun simctl create "$name" "$dt" "$rt") && [ -n "$udid" ] || { say "Vorlage $name ließ sich nicht anlegen"; return 1; }
+    if ! xcrun simctl bootstatus "$udid" -b >/dev/null || ! xcrun simctl shutdown "$udid"; then
+      say "Vorlage $name startet nicht, wird verworfen"; xcrun simctl delete "$udid" >/dev/null 2>&1; return 1
+    fi
+  fi
+  echo "$udid"
+}
+
+case "${1:-}" in
+  create)
+    shift
+    DEVICE=""; RUNTIME=""
+    while [ $# -gt 0 ]; do
+      case "$1" in
+        --device) DEVICE="${2:?Gerät fehlt}"; shift 2 ;;
+        --runtime) RUNTIME="${2:?Version fehlt}"; RUNTIME="${RUNTIME#iOS }"; shift 2 ;;
+        *) say "unbekannte Option $1"; exit 2 ;;
+      esac
+    done
+    SEL=$(pick "$RUNTIME" "$DEVICE")
+    [ -n "$SEL" ] || { say "Keine passende iOS-Version/kein passendes Gerät (Gerät: ${DEVICE:-Standard}, Version: ${RUNTIME:-neueste}). Siehe: factory-simulator runtimes"; exit 1; }
+    IFS=$'\t' read -r RT DT VERSION DNAME <<< "$SEL"
+    TEMPLATE="sf-template-$(echo "$DNAME" | tr ' ' '-')-$VERSION"
+    TEMPLATE_UDID=$(with_lock ensure_template "$TEMPLATE" "$DT" "$RT")
+    N=$(( $( [ -f "$REG" ] && wc -l < "$REG" || echo 0 ) + 1 ))
+    NAME="$PREFIX$N"
+    UDID=$(with_lock xcrun simctl clone "$TEMPLATE_UDID" "$NAME")
+    echo "$UDID" >> "$REG"
+    xcrun simctl bootstatus "$UDID" -b >/dev/null
+    say "$NAME ($DNAME, iOS $VERSION) läuft: $UDID"
+    echo "$UDID"
+    ;;
+  list)
+    xcrun simctl list -j devices | jq -r --arg p "$PREFIX" '.devices | to_entries[] | .key as $rt | .value[]
+      | select(.name | startswith($p)) | "\(.name)\t\(.udid)\t\(.state)\t\($rt | sub(".*SimRuntime\\."; ""))"'
+    ;;
+  delete-all)
+    { [ -f "$REG" ] && cat "$REG"; xcrun simctl list -j devices | jq -r --arg p "$PREFIX" '.devices[][] | select(.name | startswith($p)) | .udid'; } \
+      | sort -u | while read -r U; do
+          [ -n "$U" ] || continue
+          xcrun simctl shutdown "$U" >/dev/null 2>&1 || true
+          xcrun simctl delete "$U" >/dev/null 2>&1 && say "gelöscht: $U" || true
+        done
+    rm -f "$REG"
+    ;;
+  runtimes)
+    runtimes_json | jq -r '.[] | "iOS \(.version): \([.supportedDeviceTypes[]? | select(.productFamily == "iPhone") | .name] | join(", "))"'
+    ;;
+  *)
+    sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'
+    exit 2
+    ;;
+esac

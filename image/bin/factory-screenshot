@@ -1,12 +1,16 @@
 #!/usr/bin/env bash
-# Macht einen Screenshot einer Seite (headless Chromium) und lädt ihn nach GitHub hoch,
-# damit er im Pull Request angezeigt werden kann. Gibt eine Markdown-Bildzeile aus.
+# Macht einen Screenshot und lädt ihn nach GitHub hoch, damit er im Pull Request angezeigt werden kann.
+# Gibt eine Markdown-Bildzeile aus.
 #
-#   factory-screenshot <url> <name> ["<bildunterschrift>"] [--width 1280] [--height 800]
+#   factory-screenshot --simulator <udid|booted> <name> ["<bildunterschrift>"]   iOS-Simulator (factory-simulator)
+#   factory-screenshot <url> <name> ["<bildunterschrift>"] [--width 1280] [--height 800]   Webseite (headless Chromium)
 set -euo pipefail
 
-URL="${1:?URL fehlt}"; NAME="${2:?Name fehlt}"; CAPTION="${3:-$NAME}"
-shift 2; [ $# -gt 0 ] && [[ "$1" != --* ]] && shift
+MODE=web
+if [ "${1:-}" = "--simulator" ]; then MODE=simulator; TARGET="${2:?Simulator fehlt (UDID aus factory-simulator create)}"; shift 2
+else TARGET="${1:?URL fehlt}"; shift; fi
+NAME="${1:?Name fehlt}"; CAPTION="${2:-$NAME}"
+shift; [ $# -gt 0 ] && [[ "$1" != --* ]] && shift
 WIDTH=1280; HEIGHT=800
 while [ $# -gt 0 ]; do
   case "$1" in --width) WIDTH="$2"; shift 2 ;; --height) HEIGHT="$2"; shift 2 ;; *) shift ;; esac
@@ -17,17 +21,22 @@ SLUG=$(echo "$NAME" | tr '[:upper:]' '[:lower:]' | tr -cs 'a-z0-9-' '-' | sed 's
 mkdir -p "${FACTORY_WORK:?}/screenshots"
 FILE="$FACTORY_WORK/screenshots/$SLUG.png"
 
-node -e '
-const { chromium } = require("playwright");
-(async () => {
-  const [url, file, w, h] = process.argv.slice(1);
-  const browser = await chromium.launch();
-  const page = await browser.newPage({ viewport: { width: +w, height: +h } });
-  await page.goto(url, { waitUntil: "networkidle", timeout: 60000 });
-  await page.screenshot({ path: file });
-  await browser.close();
-})().catch(e => { console.error(e.message); process.exit(1); });
-' "$URL" "$FILE" "$WIDTH" "$HEIGHT"
+if [ "$MODE" = "simulator" ]; then
+  xcrun simctl io "$TARGET" screenshot --type=png "$FILE" >/dev/null
+else
+  node -e '
+  const { chromium } = require("playwright");
+  (async () => {
+    const [url, file, w, h] = process.argv.slice(1);
+    const browser = await chromium.launch();
+    const page = await browser.newPage({ viewport: { width: +w, height: +h } });
+    await page.goto(url, { waitUntil: "networkidle", timeout: 60000 });
+    await page.screenshot({ path: file });
+    await browser.close();
+  })().catch(e => { console.error(e.message); process.exit(1); });
+  ' "$TARGET" "$FILE" "$WIDTH" "$HEIGHT"
+fi
+[ -s "$FILE" ] || { echo "Screenshot ist leer: $FILE" >&2; exit 1; }
 
 # Hochladen auf den Branch "factory-assets" (wird bei Bedarf angelegt)
 ASSET_BRANCH="factory-assets"

@@ -20,6 +20,8 @@ ROOT="${SF_JOB_ROOT:-$HOME/jobs}"
 # Claude Code liegt im eigenen Home von factory-agent, alles andere systemweit (Homebrew, Xcode)
 export PATH="$FACTORY_HOME/bin:$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 
+XCRUN="${SF_XCRUN:-xcrun}"   # in Tests ersetzbar
+
 die() { echo "sf-job: $*" >&2; exit 2; }
 CMD="${1:-}"; ID="${2:-}"
 [[ "$ID" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,150}$ ]] && [[ "$ID" != *..* ]] || die "ungültige Job-ID '$ID'"
@@ -33,6 +35,15 @@ stop() {
   kill -TERM -- "-$pid" 2>/dev/null || kill -TERM "$pid" 2>/dev/null || true
   for _ in 1 2 3 4 5 6 7 8 9 10; do alive || return 0; sleep 1; done
   kill -KILL -- "-$pid" 2>/dev/null || kill -KILL "$pid" 2>/dev/null || true
+}
+# Simulatoren des Jobs (sf-<id>-…, von factory-simulator) löschen, auch wenn der Job abgebrochen wurde
+remove_simulators() {
+  "$XCRUN" simctl list -j devices 2>/dev/null | jq -r --arg p "sf-$ID-" '.devices[][]? | select(.name | startswith($p)) | .udid' 2>/dev/null \
+    | while read -r u; do
+        [ -n "$u" ] || continue
+        "$XCRUN" simctl shutdown "$u" >/dev/null 2>&1 || true
+        "$XCRUN" simctl delete "$u" >/dev/null 2>&1 || true
+      done
 }
 
 case "$CMD" in
@@ -83,9 +94,11 @@ case "$CMD" in
     ;;
   kill)
     stop
+    remove_simulators
     ;;
   rm)
     stop
+    remove_simulators
     rm -rf "$DIR"
     ;;
   *)

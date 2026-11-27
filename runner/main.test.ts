@@ -373,3 +373,111 @@ test("sf-job kill beendet den Job samt Kindprozessen, rm löscht den Ordner", as
   assert.equal(sf(["rm", "j"]).status, 0);
   assert.ok(!existsSync(join(root, "j")));
 });
+
+// ---------- Simulator-Werkzeuge (xcrun und gh als Attrappen) ----------
+
+const BIN = join(import.meta.dirname, "..", "image", "bin");
+const RUNTIMES = {
+  runtimes: [
+    { identifier: "com.apple.CoreSimulator.SimRuntime.iOS-26-5", version: "26.5", platform: "iOS", isAvailable: true,
+      supportedDeviceTypes: [{ name: "iPhone 17 Pro", identifier: "dt.17pro", productFamily: "iPhone" }, { name: "iPhone 17", identifier: "dt.17", productFamily: "iPhone" }] },
+    { identifier: "com.apple.CoreSimulator.SimRuntime.iOS-27-1", version: "27.1", platform: "iOS", isAvailable: true,
+      supportedDeviceTypes: [{ name: "iPhone Duo", identifier: "dt.duo", productFamily: "iPhone" }] },
+    { identifier: "com.apple.CoreSimulator.SimRuntime.iOS-27-2-iPhone19-4", version: "27.2", platform: "iOS", isAvailable: true,
+      supportedDeviceTypes: [{ name: "iPhone 17", identifier: "dt.17", productFamily: "iPhone" }] },
+    { identifier: "com.apple.CoreSimulator.SimRuntime.watchOS-12-0", version: "12.0", platform: "watchOS", isAvailable: true, supportedDeviceTypes: [] },
+  ],
+};
+/** Ordner mit Attrappen für xcrun und gh. Aufrufe landen in calls.log, simctl-Geräte in devices.json. */
+function fakeTools(devices: any[] = []) {
+  const d = tmp();
+  writeFileSync(join(d, "runtimes.json"), JSON.stringify(RUNTIMES));
+  writeFileSync(join(d, "devices.json"), JSON.stringify({ devices: { "rt": devices } }));
+  writeFileSync(join(d, "xcrun"), `#!/bin/bash
+D="${d}"; echo "xcrun $*" >> "$D/calls.log"
+case "$2 $3" in
+  "list -j") if [ "$4" = runtimes ]; then cat "$D/runtimes.json"; else cat "$D/devices.json"; fi ;;
+  "create "*|"clone "*) n=$(( $(wc -l < "$D/calls.log") )); u="UDID-$n"
+     name="$3"; [ "$2" = clone ] && name="$4"
+     jq --arg n "$name" --arg u "$u" '.devices.rt += [{name:$n, udid:$u, state:"Shutdown"}]' "$D/devices.json" > "$D/d.tmp" && mv "$D/d.tmp" "$D/devices.json"
+     echo "$u" ;;
+  "io "*) printf 'PNGDATA' > "\${@: -1}" ;;
+  "delete "*) jq --arg u "$3" '.devices.rt |= map(select(.udid != $u))' "$D/devices.json" > "$D/d.tmp" && mv "$D/d.tmp" "$D/devices.json" ;;
+esac
+exit 0
+`, { mode: 0o755 });
+  writeFileSync(join(d, "gh"), `#!/bin/bash
+echo "gh $*" >> "${d}/calls.log"
+[ "$1 $2 $3" = "api -X PUT" ] && cat > "${d}/upload.json"
+exit 0
+`, { mode: 0o755 });
+  const work = join(tmp(), "a__b__7");
+  mkdirSync(work);
+  const env = { PATH: `${d}:${process.env.PATH}`, HOME: tmp(), FACTORY_WORK: work, REPO: "a/b", ISSUE: "7" };
+  const calls = () => (existsSync(join(d, "calls.log")) ? readFileSync(join(d, "calls.log"), "utf8") : "");
+  return { d, work, env, calls };
+}
+const tool = (name: string, args: string[], env: Record<string, string>) =>
+  spawnSync("/bin/bash", [join(BIN, name), ...args], { env, encoding: "utf8" });
+
+test("factory-simulator zeigt nur allgemeine iOS-Laufzeiten", () => {
+  const t = fakeTools();
+  const out = tool("factory-simulator", ["runtimes"], t.env).stdout;
+  assert.match(out, /^iOS 26\.5: iPhone 17 Pro, iPhone 17$/m);
+  assert.match(out, /^iOS 27\.1: iPhone Duo$/m);
+  assert.doesNotMatch(out, /27\.2|watchOS/);
+});
+
+test("factory-simulator create: Vorlage einmal, danach nur Kopien, Name pro Job", () => {
+  const t = fakeTools();
+  const first = tool("factory-simulator", ["create"], t.env);
+  assert.equal(first.status, 0, first.stderr);
+  assert.match(t.calls(), /simctl create sf-template-iPhone-17-26\.5 dt\.17 com\.apple\.CoreSimulator\.SimRuntime\.iOS-26-5/);
+  assert.match(t.calls(), /simctl clone UDID-\d+ sf-a__b__7-1/);
+  const second = tool("factory-simulator", ["create"], t.env);
+  assert.equal(second.status, 0, second.stderr);
+  assert.equal(t.calls().match(/simctl create/g)?.length, 1, "Vorlage nur einmal anlegen");
+  assert.match(t.calls(), /simctl clone UDID-\d+ sf-a__b__7-2/);
+  assert.equal(readFileSync(join(t.work, "simulators.txt"), "utf8").trim().split("\n").length, 2);
+  assert.ok(!existsSync(join(t.env.HOME, ".sf-simulator.lock")), "Sperre wieder frei");
+});
+
+test("factory-simulator create: Gerät und Version wählbar, Unbekanntes wird abgelehnt", () => {
+  const t = fakeTools();
+  assert.equal(tool("factory-simulator", ["create", "--device", "iPhone Duo"], t.env).status, 0);
+  assert.match(t.calls(), /simctl create sf-template-iPhone-Duo-27\.1 dt\.duo/);
+  const t2 = fakeTools();
+  assert.equal(tool("factory-simulator", ["create", "--runtime", "iOS 26.5", "--device", "iPhone 17 Pro"], t2.env).status, 0);
+  assert.match(t2.calls(), /sf-template-iPhone-17-Pro-26\.5 dt\.17pro/);
+  const bad = tool("factory-simulator", ["create", "--device", "iPhone 3G"], fakeTools().env);
+  assert.equal(bad.status, 1);
+  assert.match(bad.stderr, /Keine passende/);
+});
+
+test("factory-simulator delete-all löscht nur die Simulatoren dieses Jobs", () => {
+  const t = fakeTools([{ name: "sf-a__b__7-1", udid: "U1" }, { name: "sf-a__b__70-1", udid: "U70" }, { name: "Mein iPhone", udid: "MINE" }]);
+  assert.equal(tool("factory-simulator", ["delete-all"], t.env).status, 0);
+  assert.match(t.calls(), /simctl delete U1/);
+  assert.doesNotMatch(t.calls(), /delete (U70|MINE)/);
+});
+
+test("factory-screenshot --simulator macht den Screenshot und lädt ihn hoch", () => {
+  const t = fakeTools();
+  const r = tool("factory-screenshot", ["--simulator", "UDID-1", "Start Bildschirm", "Startbildschirm nach dem Öffnen"], t.env);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(t.calls(), /simctl io UDID-1 screenshot --type=png .*start-bildschirm\.png/);
+  assert.match(r.stdout, /^!\[Startbildschirm nach dem Öffnen\]\(https:\/\/github\.com\/a\/b\/blob\/factory-assets\/screenshots\/issue-7\/\d+-start-bildschirm\.png\?raw=true\)$/m);
+  const upload = JSON.parse(readFileSync(join(t.d, "upload.json"), "utf8"));
+  assert.equal(Buffer.from(upload.content, "base64").toString(), "PNGDATA");
+  assert.equal(upload.branch, "factory-assets");
+});
+
+test("sf-job kill löscht die Simulatoren des Jobs, fremde nicht", () => {
+  const t = fakeTools([{ name: "sf-j-1", udid: "U1" }, { name: "sf-jj-1", udid: "U2" }]);
+  const root = tmp();
+  const r = spawnSync("/bin/bash", [SFJOB, "kill", "j"], { encoding: "utf8",
+    env: { PATH: process.env.PATH, SF_HOME: tmp(), SF_JOB_ROOT: root, SF_XCRUN: join(t.d, "xcrun") } });
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(t.calls(), /simctl delete U1/);
+  assert.doesNotMatch(t.calls(), /delete U2/);
+});
