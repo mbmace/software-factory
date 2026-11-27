@@ -1,21 +1,21 @@
 // Regressionstests für die sicherheitsrelevanten Teile des Runners und für factory-verify.
-// Ausführen: node --test runner/main.test.ts   (Node 22.6+; braucht kein GitHub, kein Docker, keine Tokens)
+// Ausführen: node --test runner/main.test.ts   (Node 22.6+; braucht kein GitHub, kein sudo, keine Tokens)
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, readFileSync, symlinkSync, writeFileSync, lstatSync } from "node:fs";
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import {
-  buildPrompt, caddyConfig, humanCommentsSinceFactory, lastFactoryMarker, readJobFile, redact,
-  reworksSinceApproval, setFactoryLogin, workflowFor, writeJobFile, type Config,
+  buildPrompt, humanCommentsSinceFactory, jobEnv, jobId, jobState, lastFactoryMarker, processAlive, readJobFile, redact,
+  reworksSinceApproval, setFactoryLogin, workflowFor, type Config,
 } from "./main.ts";
 
 const tmp = () => mkdtempSync(join(tmpdir(), "sf-test-"));
 const cfg = (extra: Partial<Config> = {}): Config => ({
   repos: [], label: "factory", maxParallel: 1, model: "opus", workflow: "starter-kit", pollSeconds: 60,
-  jobTimeoutMinutes: 90, image: "x", dataDir: tmp(), containerMemory: "3g", maxReworks: 2, ...extra,
+  jobTimeoutMinutes: 90, dataDir: tmp(), agentUser: "factory-agent", agentJobsDir: tmp(), sfJob: "/x/sf-job", maxReworks: 2, ...extra,
 });
 const c = (login: string, body: string) => ({ author: { login }, body, createdAt: "2026-11-11T10:00:00Z" });
 const issue = (comments: any[]) => ({ number: 7, title: "T", body: "B", url: "u", labels: [], comments });
@@ -41,16 +41,6 @@ test("readJobFile ignoriert Pipes und liest bei großen Dateien nur das Ende", (
   assert.equal(readJobFile(join(d, "pipe")), null);
   writeFileSync(join(d, "big"), "a".repeat(5000) + "ENDE");
   assert.equal(readJobFile(join(d, "big"), 4), "ENDE");
-});
-
-test("writeJobFile ersetzt einen Symlink, statt in sein Ziel zu schreiben", () => {
-  const d = tmp();
-  writeFileSync(join(d, "ziel.txt"), "unverändert");
-  symlinkSync(join(d, "ziel.txt"), join(d, "prompt.md"));
-  writeJobFile(join(d, "prompt.md"), "Auftrag", process.getuid!(), process.getgid!());
-  assert.equal(readFileSync(join(d, "ziel.txt"), "utf8"), "unverändert");
-  assert.ok(lstatSync(join(d, "prompt.md")).isFile());
-  assert.equal(readFileSync(join(d, "prompt.md"), "utf8"), "Auftrag");
 });
 
 test("redact entfernt Zugangsdaten aus öffentlichen Texten", () => {
@@ -97,8 +87,6 @@ test("Der Agent sieht Kommentare nicht berechtigter Personen nicht", () => {
   assert.ok(prompt.includes("ausgeblendet"));
 });
 
-// ---------- Vorschau ----------
-
 // ---------- Workflow pro Repo ----------
 
 test("Ohne Eintrag gilt der allgemeine Workflow", () => {
@@ -116,20 +104,11 @@ test("Eintrag pro Repo hat Vorrang, leerer Eintrag nicht", () => {
 test("Der Auftrag nennt den Workflow des Repos", () => {
   const c2 = cfg({ workflow: "pocock", workflows: { "ich/kit-app": "ai-eng-kit" } });
   const kit = buildPrompt(c2, "ich/kit-app", issue([]), "build", "new");
-  assert.match(kit, /Workflow: ai-eng-kit \(Beschreibung: \/factory\/workflows\/ai-eng-kit\/workflow\.md\)/);
+  assert.match(kit, /Workflow: ai-eng-kit \(Beschreibung: \/usr\/local\/share\/software-factory\/workflows\/ai-eng-kit\/workflow\.md\)/);
   assert.match(kit, /Beginne mit `factory-report architecture/);
   const poc = buildPrompt(c2, "ich/app", issue([]), "build", "new");
   assert.match(poc, /Workflow: pocock/);
   assert.match(poc, /Die Factory steuert die Schritte/);
-});
-
-test("Caddy: mit Domain HTTPS, ohne Domain nur HTTP", () => {
-  const withDomain = caddyConfig(cfg({ preview: { host: "1.2.3.4", domain: "vorschau.example.com", password: "x" } }), [1], "HASH");
-  assert.ok(!withDomain.includes("auto_https off"));
-  assert.ok(withDomain.includes("vorschau.example.com:4001 {"));
-  const plain = caddyConfig(cfg({ preview: { host: "1.2.3.4", password: "x" } }), [1], "HASH");
-  assert.ok(plain.includes("auto_https off"));
-  assert.ok(plain.includes(":4001 {"));
 });
 
 // ---------- factory-verify ----------
@@ -167,7 +146,7 @@ test("factory-verify: grün nur, wenn alle Checks bestehen", () => {
   assert.equal(bad.verify.ok, false);
 });
 
-// ---------- Auswertung eines beendeten Laufs (GitHub und Docker simuliert) ----------
+// ---------- Auswertung eines beendeten Laufs (GitHub und sf-job simuliert) ----------
 
 import { finish } from "./main.ts";
 
@@ -189,17 +168,17 @@ let headSha = "abc1234";
   },
 };
 
-async function finishRun(phase: "check" | "build" | "accept", files: Record<string, string>, exitCode = 0, reason?: string) {
-  const config = cfg();
-  const dir = join(config.dataDir, "jobs", "a__b__7");
+async function finishRun(phase: "check" | "build" | "accept", files: Record<string, string>, exitCode = 0, reason?: string, config = cfg()) {
+  const dir = join(config.agentJobsDir, "a__b__7");
   mkdirSync(dir, { recursive: true });
-  for (const [f, content] of Object.entries(files)) writeFileSync(join(dir, f), content);
+  for (const [f, content] of Object.entries(files)) { mkdirSync(dirname(join(dir, f)), { recursive: true }); writeFileSync(join(dir, f), content); }
   calls.length = 0;
-  await finish(config, { name: "sf-a-b-7", repo: "a/b", issue: 7, phase, mode: "new", running: false,
+  await finish(config, { id: "a__b__7", repo: "a/b", issue: 7, phase, mode: "new", running: false,
     startedAt: "2026-11-11T10:00:00Z", finishedAt: "2026-11-11T10:05:00Z", exitCode }, reason);
   const metric = JSON.parse(readFileSync(join(config.dataDir, "metrics.jsonl"), "utf8").trim());
   const failedComment = calls.find((x) => x.cmd[1] === "issue" && x.cmd[2] === "comment")?.stdin ?? "";
-  return { metric, failedComment, dir };
+  const sfJobCalls = calls.filter((x) => x.cmd[0] === "sudo").map((x) => x.cmd.slice(6));
+  return { metric, failedComment, dir, config, sfJobCalls };
 }
 const result = (extra = {}) => JSON.stringify({ type: "result", result: "fertig", num_turns: 3, ...extra }) + "\n";
 
@@ -242,13 +221,155 @@ test("Fehlerkommentar enthält keine Server-Dateien und keine Tokens", async () 
   const config = cfg();
   const secret = join(config.dataDir, "secrets.env");
   writeFileSync(secret, "CLAUDE_CODE_OAUTH_TOKEN=sk-ant-oat01-GEHEIM");
-  const dir = join(config.dataDir, "jobs", "a__b__7");
+  const dir = join(config.agentJobsDir, "a__b__7");
   mkdirSync(dir, { recursive: true });
   symlinkSync(secret, join(dir, "claude.err"));
   writeFileSync(join(dir, "claude.jsonl"), result({ result: "Token war sk-ant-oat01-AUCHGEHEIM" }));
   calls.length = 0;
-  await finish(config, { name: "x", repo: "a/b", issue: 7, phase: "build", mode: "new", running: false,
+  await finish(config, { id: "a__b__7", repo: "a/b", issue: 7, phase: "build", mode: "new", running: false,
     startedAt: "2026-11-11T10:00:00Z", finishedAt: "2026-11-11T10:05:00Z", exitCode: 1 });
   const posted = calls.map((x) => x.stdin).join("\n");
   assert.ok(!posted.includes("GEHEIM"));
+});
+
+// ---------- Testszenarien: nur Prüfung und Abnahme sehen sie ----------
+
+test("Nach der Prüfung holt der Runner die Szenarien zu sich und entfernt sie aus dem Job", async () => {
+  const r = await finishRun("check", { "status.json": '{"status":"approved"}', "claude.jsonl": result(), "scenarios/scenarios.md": "S-1: Timer starten" });
+  assert.equal(readFileSync(join(r.config.dataDir, "scenarios", "a__b__7", "scenarios.md"), "utf8"), "S-1: Timer starten");
+  assert.deepEqual(r.sfJobCalls, [["rm-scenarios", "a__b__7"]]);
+});
+
+test("Nach dem Bau fasst der Runner die Szenarien nicht an", async () => {
+  const verify = JSON.stringify({ sha: headSha, ok: true, results: [{ name: "lint", exit: 0 }] });
+  const r = await finishRun("build", { "status.json": '{"status":"accepting","pr":"https://x/pull/1"}', "verify.json": verify, "claude.jsonl": result() });
+  assert.deepEqual(r.sfJobCalls, []);
+  assert.ok(!existsSync(join(r.config.dataDir, "scenarios")));
+});
+
+test("Nach der Abnahme werden die Szenarien aus dem Job entfernt", async () => {
+  const r = await finishRun("accept", { "status.json": '{"status":"review"}', "claude.jsonl": result() });
+  assert.deepEqual(r.sfJobCalls, [["rm-scenarios", "a__b__7"]]);
+});
+
+test("sf-job wird nur als factory-agent ohne Passwortabfrage aufgerufen", async () => {
+  const r = await finishRun("accept", { "status.json": '{"status":"review"}', "claude.jsonl": result() });
+  const call = calls.find((x) => x.cmd[0] === "sudo")!;
+  assert.deepEqual(call.cmd.slice(0, 6), ["sudo", "-n", "-H", "-u", "factory-agent", "/x/sf-job"]);
+  assert.ok(r);
+});
+
+// ---------- Job-Zustand und Umgebung ----------
+
+test("Job-Zustand: läuft, beendet, verschwunden", () => {
+  const d = tmp();
+  assert.deepEqual(jobState(d), { running: false, exitCode: -1 });
+  writeFileSync(join(d, "job.json"), JSON.stringify({ pid: 4242, startedAt: "x" }));
+  assert.equal(jobState(d, () => true).running, true);
+  assert.deepEqual(jobState(d, () => false), { running: false, exitCode: -1 });
+  writeFileSync(join(d, "exit.json"), JSON.stringify({ exitCode: 3, finishedAt: "2026-11-27T10:00:00Z" }));
+  assert.deepEqual(jobState(d, () => true), { running: false, exitCode: 3, finishedAt: "2026-11-27T10:00:00Z" });
+});
+
+test("Job-Zustand folgt keinem Symlink im Job-Ordner", () => {
+  const d = tmp();
+  const fremd = join(tmp(), "exit.json");
+  writeFileSync(fremd, JSON.stringify({ exitCode: 0 }));
+  symlinkSync(fremd, join(d, "exit.json"));
+  assert.equal(jobState(d, () => false).exitCode, -1);
+});
+
+test("processAlive: eigener Prozess lebt, ungültige PIDs nicht", () => {
+  assert.equal(processAlive(process.pid), true);
+  assert.equal(processAlive(0), false);
+  assert.equal(processAlive(1), false);
+  assert.equal(processAlive(NaN), false);
+});
+
+test("Job-Umgebung als Zeilen, Zeilenumbrüche werden abgelehnt", () => {
+  assert.equal(jobEnv({ REPO: "a/b", ISSUE: 7 }), "REPO=a/b\nISSUE=7\n");
+  assert.throws(() => jobEnv({ REPO: "a/b\nGH_TOKEN=x" }));
+});
+
+test("Job-ID aus Repo und Issue", () => {
+  assert.equal(jobId("mbmace/TablePilot", 12), "mbmace__TablePilot__12");
+});
+
+test("Der Auftrag nennt Job-Ordner und Szenarien, im Bau ohne Szenarien", () => {
+  const c2 = cfg({ agentJobsDir: "/Users/factory-agent/jobs" });
+  const check = buildPrompt(c2, "a/b", issue([]), "check", "new");
+  assert.match(check, /Job-Ordner \(\$FACTORY_WORK\): \/Users\/factory-agent\/jobs\/a__b__7/);
+  assert.match(check, /Testszenarien \(\$FACTORY_SCENARIOS\): \/Users\/factory-agent\/jobs\/a__b__7\/scenarios/);
+  const build = buildPrompt(c2, "a/b", issue([]), "build", "new");
+  assert.doesNotMatch(build, /Testszenarien/);
+});
+
+// ---------- sf-job (direkt aufgerufen, ohne sudo, mit /bin/bash 3.2 von macOS) ----------
+
+const SFJOB = join(import.meta.dirname, "..", "image", "sf-job");
+function sfjobEnv() {
+  const home = tmp(), root = tmp();
+  // Ersatz für entrypoint.sh: schreibt seine Umgebung weg; mit SLEEP läuft er samt Kindprozess lange
+  writeFileSync(join(home, "entrypoint.sh"),
+    'env | grep -E "^(REPO|ISSUE|GH_TOKEN|FACTORY_WORK|FACTORY_SCENARIOS|EVIL)=" | sort > "$FACTORY_WORK/env.txt"\n' +
+    'if [ "$REPO" = "sleep" ]; then sleep 300 & echo $! > "$FACTORY_WORK/child.pid"; wait; fi\nexit 7\n');
+  const sf = (args: string[], input = "") =>
+    spawnSync("/bin/bash", [SFJOB, ...args], { input, encoding: "utf8", env: { PATH: process.env.PATH, SF_HOME: home, SF_JOB_ROOT: root } });
+  return { root, sf };
+}
+const waitFor = async (cond: () => boolean, ms = 5000) => {
+  for (let t = 0; t < ms && !cond(); t += 50) await new Promise((r) => setTimeout(r, 50));
+  return cond();
+};
+
+test("sf-job lehnt ungültige Job-IDs und fremde Dateien ab", () => {
+  const { sf } = sfjobEnv();
+  assert.equal(sf(["prepare", "../x"]).status, 2);
+  assert.equal(sf(["prepare", "a/b"]).status, 2);
+  assert.equal(sf(["prepare", "a..b"]).status, 2);
+  assert.equal(sf(["prepare", "a__b__7"]).status, 0);
+  assert.equal(sf(["write", "a__b__7", "../../etc/x"], "x").status, 2);
+  assert.equal(sf(["write", "a__b__7", "status.json"], "{}").status, 2);
+  assert.equal(sf(["start", "a__b__7", "/bin/sh"]).status, 2);
+});
+
+test("sf-job schreibt Auftrag und Szenarien und entfernt Szenarien wieder", () => {
+  const { root, sf } = sfjobEnv();
+  sf(["prepare", "j"]);
+  assert.equal(sf(["write", "j", "prompt.md"], "Auftrag").status, 0);
+  assert.equal(sf(["write", "j", "scenarios/scenarios.md"], "S-1").status, 0);
+  assert.equal(readFileSync(join(root, "j", "prompt.md"), "utf8"), "Auftrag");
+  assert.equal(readFileSync(join(root, "j", "scenarios", "scenarios.md"), "utf8"), "S-1");
+  sf(["rm-scenarios", "j"]);
+  assert.ok(!existsSync(join(root, "j", "scenarios")));
+});
+
+test("sf-job startet im Hintergrund, übernimmt nur erlaubte Variablen und hält den Exit-Code fest", async () => {
+  const { root, sf } = sfjobEnv();
+  sf(["prepare", "j"]);
+  assert.equal(sf(["start", "j", "entrypoint"], "REPO=a/b\nEVIL=1\n").status, 2); // unbekannte Variable
+  const r = sf(["start", "j", "entrypoint"], "REPO=a/b\nISSUE=7\nGH_TOKEN=tok\n");
+  assert.equal(r.status, 0, r.stderr);
+  assert.ok(await waitFor(() => existsSync(join(root, "j", "exit.json"))));
+  assert.equal(jobState(join(root, "j")).exitCode, 7);
+  const env = readFileSync(join(root, "j", "env.txt"), "utf8");
+  assert.match(env, /^GH_TOKEN=tok$/m);
+  assert.match(env, new RegExp(`^FACTORY_WORK=${join(root, "j")}$`, "m"));
+  assert.match(env, new RegExp(`^FACTORY_SCENARIOS=${join(root, "j")}/scenarios$`, "m"));
+  assert.doesNotMatch(env, /EVIL/);
+});
+
+test("sf-job kill beendet den Job samt Kindprozessen, rm löscht den Ordner", async () => {
+  const { root, sf } = sfjobEnv();
+  sf(["prepare", "j"]);
+  sf(["start", "j", "entrypoint"], "REPO=sleep\n");
+  assert.ok(await waitFor(() => existsSync(join(root, "j", "child.pid"))));
+  const child = Number(readFileSync(join(root, "j", "child.pid"), "utf8"));
+  assert.equal(jobState(join(root, "j")).running, true);
+  assert.equal(sf(["start", "j", "entrypoint"], "REPO=sleep\n").status, 2); // läuft schon
+  assert.equal(sf(["kill", "j"]).status, 0);
+  assert.ok(await waitFor(() => !processAlive(child)), "Kindprozess läuft noch");
+  assert.equal(jobState(join(root, "j")).running, false);
+  assert.equal(sf(["rm", "j"]).status, 0);
+  assert.ok(!existsSync(join(root, "j")));
 });

@@ -5,7 +5,7 @@
 # Für jedes weitere Repo einfach erneut ausführen; alle Repos teilen sich ein Board.
 set -euo pipefail
 REPO="${1:?Aufruf: ./scripts/add-repo.sh besitzer/repo}"
-CONF="${FACTORY_CONFIG:-/etc/software-factory/config.json}"
+CONF="${FACTORY_CONFIG:-$HOME/.config/software-factory/config.json}"
 
 gh repo view "$REPO" --json name >/dev/null 2>&1 || { echo "Repo $REPO nicht gefunden oder kein Zugriff (gh auth status prüfen)."; exit 1; }
 

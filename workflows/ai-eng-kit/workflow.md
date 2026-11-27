@@ -28,7 +28,7 @@ docs/stacks/, docs/kit/       Stack-Packs und Guides des Kits
 
 ## Zuordnung zu den Factory-Phasen
 
-- **Prüfung** (eigener Lauf, baut nichts): Spec vorhanden und Status `Planned`? Jedes AC/EC testbar, widerspruchsfrei, passend zu `.ai-eng-kit` und PRD? Kit-Skills und `.factory/setup.json` vorhanden? Bei Freigabe Testszenarien nach `/scenarios/scenarios.md` (außerhalb des Repos).
+- **Prüfung** (eigener Lauf, baut nichts): Spec vorhanden und Status `Planned`? Jedes AC/EC testbar, widerspruchsfrei, passend zu `.ai-eng-kit` und PRD? Kit-Skills und `.factory/setup.json` vorhanden? Bei Freigabe Testszenarien nach `$FACTORY_SCENARIOS/scenarios.md` (außerhalb des Repos).
 - **Bau** (ein Lauf, Factory-Modus für die Kit-Skills, siehe Playbook):
   1. Schritt **Architektur** → `/architecture` (`design.md`) und `/tasks` (`tasks.md`), ohne Freigabe-Schleife
   2. Schritt **Umsetzung** → `/build` (Levels, `[P]`-Aufgaben parallel in Sub-Agents)

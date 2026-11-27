@@ -1,21 +1,28 @@
 #!/usr/bin/env bash
 # Startet einen Factory-Job: Repo holen, Branch auschecken, Claude Code mit Playbook laufen lassen.
-# Erwartet: REPO, ISSUE, BRANCH, MODEL, WORKFLOW, GH_TOKEN, CLAUDE_CODE_OAUTH_TOKEN (oder ANTHROPIC_API_KEY)
-# und /work/prompt.md (vom Runner geschrieben).
+# Läuft als Nutzer factory-agent, gestartet von sf-job.
+# Erwartet: REPO, ISSUE, BRANCH, MODEL, WORKFLOW, GH_TOKEN, CLAUDE_CODE_OAUTH_TOKEN (oder ANTHROPIC_API_KEY),
+# FACTORY_HOME (Factory-Dateien), FACTORY_WORK (Job-Ordner mit prompt.md), FACTORY_SCENARIOS.
 set -euo pipefail
 
 log() { echo "[factory] $*"; }
 
-: "${REPO:?}" "${ISSUE:?}" "${BRANCH:?}"
+: "${REPO:?}" "${ISSUE:?}" "${BRANCH:?}" "${FACTORY_HOME:?}" "${FACTORY_WORK:?}"
+export FACTORY_SCENARIOS="${FACTORY_SCENARIOS:-$FACTORY_WORK/scenarios}"
 MODEL="${MODEL:-opus}"
 export PHASE="${PHASE:-build}"   # check = prüfen, build = entwickeln, accept = unabhängige Abnahme
 WORKFLOW="${WORKFLOW:-starter-kit}"
+W="$FACTORY_WORK"
+# Testszenarien schreibt nur die Prüfung. In anderen Phasen legt der Runner sie bei Bedarf selbst hinein.
+[ "$PHASE" = "check" ] && mkdir -p "$FACTORY_SCENARIOS"
 
-# Workflow-Skills als Nutzer-Skills bereitstellen (landen nicht im Ziel-Repo)
-mkdir -p "$HOME/.claude/skills"
-if [ -d "/factory/workflows/$WORKFLOW/skills" ]; then
-  cp -r "/factory/workflows/$WORKFLOW/skills/." "$HOME/.claude/skills/"
-fi
+# Jeder Job bekommt eigene Konfiguration für Claude Code, git und gh (statt eines frischen Containers)
+export CLAUDE_CONFIG_DIR="$W/claude-config" GIT_CONFIG_GLOBAL="$W/gitconfig" GH_CONFIG_DIR="$W/gh-config"
+rm -rf "$CLAUDE_CONFIG_DIR" "$GH_CONFIG_DIR"; rm -f "$GIT_CONFIG_GLOBAL"
+mkdir -p "$CLAUDE_CONFIG_DIR/skills" "$GH_CONFIG_DIR"
+# Skills für alle Läufe (z. B. Matt Pococks) und die des Workflows (landen nicht im Ziel-Repo)
+[ -d "$FACTORY_HOME/skills/global" ] && cp -R "$FACTORY_HOME/skills/global/." "$CLAUDE_CONFIG_DIR/skills/"
+[ -d "$FACTORY_HOME/workflows/$WORKFLOW/skills" ] && cp -R "$FACTORY_HOME/workflows/$WORKFLOW/skills/." "$CLAUDE_CONFIG_DIR/skills/"
 
 gh auth setup-git >/dev/null
 GH_LOGIN=$(gh api user --jq .login)
@@ -24,7 +31,7 @@ git config --global user.name "$GH_LOGIN (Software Factory)"
 git config --global user.email "${GH_ID}+${GH_LOGIN}@users.noreply.github.com"
 git config --global init.defaultBranch main
 
-cd /work
+cd "$W"
 if [ ! -d repo/.git ]; then
   log "Klone $REPO"
   gh repo clone "$REPO" repo -- --quiet
@@ -45,7 +52,7 @@ if [ "$PHASE" != "check" ] && [ -f .factory/setup.json ]; then
   INSTALL=$(jq -r '.install // empty' .factory/setup.json)
   if [ -n "$INSTALL" ]; then
     log "Setup: $INSTALL"
-    bash -lc "$INSTALL" > /work/setup.log 2>&1 || log "Setup fehlgeschlagen (siehe /work/setup.log), der Agent kümmert sich"
+    bash -lc "$INSTALL" > "$W/setup.log" 2>&1 || log "Setup fehlgeschlagen (siehe $W/setup.log), der Agent kümmert sich"
   fi
 fi
 
@@ -53,31 +60,31 @@ export FACTORY_DEFAULT_BRANCH="$DEFAULT_BRANCH"
 MODE="${MODE:-new}"
 
 # Playbook: eigenes pro Workflow, sonst das allgemeine
-PLAYBOOK="/factory/workflows/$WORKFLOW/playbook.md"
-[ -f "$PLAYBOOK" ] || PLAYBOOK=/factory/playbook.md
+PLAYBOOK="$FACTORY_HOME/workflows/$WORKFLOW/playbook.md"
+[ -f "$PLAYBOOK" ] || PLAYBOOK="$FACTORY_HOME/playbook.md"
 
-# Ein Claude-Code-Aufruf. Alle Aufrufe eines Laufs landen hintereinander in /work/claude.jsonl.
+# Ein Claude-Code-Aufruf. Alle Aufrufe eines Laufs landen hintereinander in "$W/claude.jsonl".
 run_claude() {
   claude -p "$1" \
     --append-system-prompt-file "$PLAYBOOK" \
-    --add-dir "/factory/workflows" \
+    --add-dir "$FACTORY_HOME/workflows" \
     --model "$MODEL" \
     --dangerously-skip-permissions \
     --output-format stream-json --verbose \
-    >> /work/claude.jsonl 2>> /work/claude.err < /dev/null
+    >> "$W/claude.jsonl" 2>> "$W/claude.err" < /dev/null
 }
 
 # Hat der Agent schon einen Endstand gemeldet (Rückfrage, Fehlschlag …)? Dann keinen weiteren Schritt starten.
 reported_end() {
-  local st; st=$(jq -r '.status // empty' /work/status.json 2>/dev/null || true)
+  local st; st=$(jq -r '.status // empty' "$W/status.json" 2>/dev/null || true)
   case "$st" in question|failed|rejected|approved|accepting|review) return 0 ;; esac
   return 1
 }
 
 # Anweisungen eines Schritts mit den Werten dieses Laufs
-step_text() { sed -e 's/\$FACTORY_DEFAULT_BRANCH/'"$DEFAULT_BRANCH"'/g' -e 's/\$ISSUE/'"$ISSUE"'/g' "/factory/workflows/$WORKFLOW/steps/$1.md"; }
+step_text() { sed -e 's/\$FACTORY_DEFAULT_BRANCH/'"$DEFAULT_BRANCH"'/g' -e 's/\$ISSUE/'"$ISSUE"'/g' "$FACTORY_HOME/workflows/$WORKFLOW/steps/$1.md"; }
 
-: > /work/claude.jsonl; : > /work/claude.err
+: > "$W/claude.jsonl"; : > "$W/claude.err"
 set +e
 if [ "$WORKFLOW" = "pocock" ] && [ "$PHASE" = "build" ]; then
   # Matt Pococks Skills dürfen nur per /befehl gestartet werden: die Factory ruft sie nacheinander auf, jeder Schritt mit frischem Kontext.
@@ -92,7 +99,7 @@ if [ "$WORKFLOW" = "pocock" ] && [ "$PHASE" = "build" ]; then
 
 $(step_text to-tickets)
 
-$(cat /work/prompt.md)"; CODE=$?
+$(cat "$W/prompt.md")"; CODE=$?
     fi
     if [ $CODE -eq 0 ] && ! reported_end; then
       log "Schritt 2: /implement-spec"
@@ -101,7 +108,7 @@ $(cat /work/prompt.md)"; CODE=$?
 
 $(step_text implement-spec)
 
-$(cat /work/prompt.md)"; CODE=$?
+$(cat "$W/prompt.md")"; CODE=$?
     fi
   else
     log "Schritt 2: /implement ($MODE)"
@@ -110,11 +117,11 @@ $(cat /work/prompt.md)"; CODE=$?
 
 $(step_text implement)
 
-$(cat /work/prompt.md)"; CODE=$?
+$(cat "$W/prompt.md")"; CODE=$?
   fi
   if [ $CODE -eq 0 ] && ! reported_end; then
     log "Schritt 3: Abschluss"
-    run_claude "$(cat /work/prompt.md)
+    run_claude "$(cat "$W/prompt.md")
 
 $(step_text finish)"; CODE=$?
   fi
@@ -122,12 +129,12 @@ $(step_text finish)"; CODE=$?
   jq -s -c '[.[] | select(.type == "result")] | {type: "result", subtype: "factory-total",
       is_error: (map(.is_error // false) | any), num_turns: (map(.num_turns // 0) | add // 0),
       duration_ms: (map(.duration_ms // 0) | add // 0), total_cost_usd: (map(.total_cost_usd // 0) | add // 0),
-      result: (last.result // "")}' /work/claude.jsonl >> /work/claude.jsonl 2>/dev/null
+      result: (last.result // "")}' "$W/claude.jsonl" >> "$W/claude.jsonl" 2>/dev/null
 else
   log "Starte Claude Code ($MODEL, Phase: $PHASE, Workflow: $WORKFLOW) für $REPO#$ISSUE auf $BRANCH"
-  run_claude "$(cat /work/prompt.md)"; CODE=$?
+  run_claude "$(cat "$W/prompt.md")"; CODE=$?
 fi
 set -e
 log "Claude Code beendet mit Exit-Code $CODE"
-tail -n 1 /work/claude.jsonl | jq -r '"Ergebnis: " + ((.result // "-") | tostring | .[0:500])' 2>/dev/null || true
+tail -n 1 "$W/claude.jsonl" | jq -r '"Ergebnis: " + ((.result // "-") | tostring | .[0:500])' 2>/dev/null || true
 exit $CODE

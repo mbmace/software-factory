@@ -14,8 +14,8 @@ done
 : "${REPO:?}" "${ISSUE:?}"
 
 SLUG=$(echo "$NAME" | tr '[:upper:]' '[:lower:]' | tr -cs 'a-z0-9-' '-' | sed 's/^-//;s/-$//')
-mkdir -p /work/screenshots
-FILE="/work/screenshots/$SLUG.png"
+mkdir -p "${FACTORY_WORK:?}/screenshots"
+FILE="$FACTORY_WORK/screenshots/$SLUG.png"
 
 node -e '
 const { chromium } = require("playwright");
@@ -37,8 +37,9 @@ if ! gh api "repos/$REPO/branches/$ASSET_BRANCH" >/dev/null 2>&1; then
   gh api "repos/$REPO/git/refs" -f ref="refs/heads/$ASSET_BRANCH" -f sha="$BASE_SHA" >/dev/null
 fi
 REMOTE_PATH="screenshots/issue-$ISSUE/$(date +%s)-$SLUG.png"
-base64 -w0 "$FILE" > /tmp/shot.b64
-jq -n --arg msg "Screenshot für #$ISSUE: $CAPTION" --arg branch "$ASSET_BRANCH" --rawfile content /tmp/shot.b64 \
+B64="$FACTORY_WORK/screenshots/$SLUG.b64"
+base64 < "$FILE" | tr -d '\n' > "$B64"   # ohne GNU-Option -w0, läuft auf macOS
+jq -n --arg msg "Screenshot für #$ISSUE: $CAPTION" --arg branch "$ASSET_BRANCH" --rawfile content "$B64" \
   '{message:$msg, branch:$branch, content:$content}' \
   | gh api -X PUT "repos/$REPO/contents/$REMOTE_PATH" --input - >/dev/null
 

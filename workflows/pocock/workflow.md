@@ -18,7 +18,7 @@ Baut auf den Skills aus [mattpocock/skills](https://github.com/mattpocock/skills
 
 ## Zuordnung zu den Factory-Phasen
 
-- **Prüfung** (eigener Lauf, entwickelt nichts): Ist das Issue eine vollständige Spec bzw. ein klarer Bug? Testbar, widerspruchsfrei, im Stack? Bei Freigabe Testszenarien nach `/scenarios/scenarios.md` (außerhalb des Repos).
+- **Prüfung** (eigener Lauf, entwickelt nichts): Ist das Issue eine vollständige Spec bzw. ein klarer Bug? Testbar, widerspruchsfrei, im Stack? Bei Freigabe Testszenarien nach `$FACTORY_SCENARIOS/scenarios.md` (außerhalb des Repos).
 - **Bau** (die Factory ruft die Skills nacheinander auf, jeder Schritt mit frischem Kontext):
   1. Schritt **Architektur** → `/to-tickets` (ohne Rückfrage an den Menschen; Zerlegung als Info-Kommentar ins Spec-Issue)
   2. Schritt **Umsetzung** → `/implement-spec` auf dem Branch `factory/<nummer>` (Sub-Agents, `/tdd`, `/code-review`), Entwurfs-PR
@@ -26,4 +26,4 @@ Baut auf den Skills aus [mattpocock/skills](https://github.com/mattpocock/skills
 - **Abnahme** (eigener Lauf, neuer Agent): Spec-Issue, Akzeptanzkriterien der Tickets und Testszenarien im Browser prüfen. Bestanden → **Review**, sonst zurück in den Bau (max. 2 Runden, danach Review mit „Abnahme nicht bestanden“).
 - **Rückgabe, Änderungswunsch, erneuter Versuch:** `/implement` mit den Befunden auf demselben Branch, dann wieder Abschluss.
 
-Stack-Regeln: `/factory/workflows/starter-kit/stacks/<name>.md` (laut `docs/stack.md`).
+Stack-Regeln: `/usr/local/share/software-factory/workflows/starter-kit/stacks/<name>.md` (laut `docs/stack.md`).

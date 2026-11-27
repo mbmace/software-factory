@@ -1,12 +1,13 @@
 // Software Factory – Runner
-// Läuft dauerhaft auf dem Server. Holt GitHub Issues mit dem Label "factory",
-// startet pro Issue einen Docker-Container mit Claude Code und hält Labels und Board aktuell.
-// Er schreibt selbst nie Code. Das macht der Agent im Container.
+// Läuft dauerhaft auf dem Mac (als dein Nutzer). Holt GitHub Issues mit dem Label "factory",
+// startet pro Issue einen Job mit Claude Code als Nutzer factory-agent (über sf-job) und hält Labels und Board aktuell.
+// Er schreibt selbst nie Code. Das macht der Agent im Job.
 
 import {
-  appendFileSync, closeSync, constants, existsSync, fchownSync, fstatSync, mkdirSync, openSync, readFileSync, readSync,
-  rmSync, statSync, writeFileSync, writeSync, chownSync,
+  appendFileSync, closeSync, constants, existsSync, fstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync,
+  rmSync, statSync, writeFileSync,
 } from "node:fs";
+import { homedir } from "node:os";
 import { join } from "node:path";
 
 export type Config = {
@@ -20,9 +21,14 @@ export type Config = {
   workflows?: Record<string, string>;
   pollSeconds: number;
   jobTimeoutMinutes: number;
-  image: string;
+  /** Daten des Runners (Job-Einträge, Testszenarien, Metriken). Liegt in deinem Home, für factory-agent unlesbar. */
   dataDir: string;
-  containerMemory: string;
+  /** macOS-Nutzer, als der die Jobs laufen */
+  agentUser: string;
+  /** Job-Ordner von factory-agent (für den Runner lesbar, nicht schreibbar) */
+  agentJobsDir: string;
+  /** Das einzige Programm, das der Runner per sudo als agentUser starten darf */
+  sfJob: string;
   /** Wie oft die Abnahme zurück in die Entwicklung geben darf. Danach entscheidet der Mensch. */
   maxReworks: number;
   /** GitHub-Nutzer, deren Kommentare die Factory als Antwort oder Änderungswunsch annimmt (zusätzlich zum eigenen Login) */
@@ -32,17 +38,18 @@ export type Config = {
   factoryRepo?: string;
   /** Verbesserungs-Lauf automatisch alle X Tage (zusätzlich zu `factory-improve`). Standard: aus */
   improve?: { everyDays?: number };
-  /** Vorschau pro PR mit Passwortschutz (Nutzer "factory"). Mit domain über HTTPS, sonst http://<host>:<4000+slot> */
-  preview?: { host: string; domain?: string; password: string; max?: number; memory?: string };
 };
 
 type Comment = { author: { login: string } | null; body: string; createdAt: string };
 type Issue = { number: number; title: string; body: string; url: string; labels: { name: string }[]; comments: Comment[]; parent?: { number: number } | null };
-type Container = { name: string; repo: string; issue: number; phase: Phase; mode: string; running: boolean; startedAt: string; finishedAt: string; exitCode: number };
+/** Ein Lauf als factory-agent. Repo, Issue, Phase und Start hält der Runner selbst fest, Laufzustand und Exit-Code kommen aus dem Job-Ordner. */
+type Job = { id: string; repo: string; issue: number; phase: Phase; mode: string; running: boolean; startedAt: string; finishedAt: string; exitCode: number };
 type Phase = "check" | "build" | "accept";
 type Mode = "new" | "answer" | "change-request" | "retry" | "rework";
 
-const CONFIG_PATH = process.env.FACTORY_CONFIG ?? "/etc/software-factory/config.json";
+const CONFIG_PATH = process.env.FACTORY_CONFIG ?? join(homedir(), ".config", "software-factory", "config.json");
+/** Installierte Factory-Dateien (Playbooks, Workflows, Werkzeuge), von scripts/install-mac.sh */
+export const FACTORY_HOME = "/usr/local/share/software-factory";
 const MARK = "<!-- software-factory:";
 // Status eines Issues (Label factory:<status>) und die Spalte dazu auf dem Board
 const STATUS: Record<string, { name: string; color: string; description: string }> = {
@@ -53,7 +60,7 @@ const STATUS: Record<string, { name: string; color: string; description: string 
   approved: { name: "Freigegeben", color: "PURPLE", description: "Prüfung bestanden, wartet auf einen freien Platz" },
   working: { name: "In Arbeit", color: "ORANGE", description: "Architektur, Umsetzung, Tests" },
   accepting: { name: "Abnahme", color: "BLUE", description: "Ein unabhängiger Agent testet den Pull Request" },
-  review: { name: "Review", color: "PINK", description: "PR und Vorschau sind bereit, du bist dran" },
+  review: { name: "Review", color: "PINK", description: "PR ist bereit, du bist dran" },
   done: { name: "Fertig", color: "GREEN", description: "Gemergt" },
   failed: { name: "Fehlgeschlagen", color: "RED", description: "Technisch hängen geblieben, Kommentar startet neuen Versuch" },
 };
@@ -63,7 +70,6 @@ const LEGACY: Record<string, string> = {
   queued: "new", triage: "checking", investigating: "working", implementing: "working",
   verifying: "working", pr: "review", waiting: "question",
 };
-let CONTAINER_UID = 1001; // Nutzer im Job-Image, wird beim Start aus dem Image gelesen
 /** GitHub-Login, unter dem die Factory kommentiert. Nur Marker dieses Logins zählen als Factory-Zustand. */
 let FACTORY_LOGIN = "";
 export const setFactoryLogin = (login: string) => { FACTORY_LOGIN = login; };
@@ -76,8 +82,9 @@ export function loadConfig(path = CONFIG_PATH): Config {
   const c = JSON.parse(readFileSync(path, "utf8"));
   return {
     label: "factory", maxParallel: 2, model: "opus", workflow: "starter-kit", pollSeconds: 60,
-    jobTimeoutMinutes: 90, image: "software-factory-job:latest", dataDir: "/var/lib/software-factory",
-    containerMemory: "3g", maxReworks: 2, ...c,
+    jobTimeoutMinutes: 90, dataDir: join(homedir(), "Library", "Application Support", "software-factory"),
+    agentUser: "factory-agent", agentJobsDir: "/Users/factory-agent/jobs", sfJob: "/usr/local/libexec/software-factory/sf-job",
+    maxReworks: 2, ...c,
   };
 }
 
@@ -98,11 +105,13 @@ async function run(cmd: string[], opts: { input?: string; env?: Record<string, s
   return out;
 }
 const gh = (args: string[], input?: string) => run(["gh", ...args], { input });
-const docker = (args: string[], env?: Record<string, string>, timeoutMs?: number) => run(["docker", ...args], { env, timeoutMs });
+/** sf-job als factory-agent. sudo setzt die Umgebung zurück, Werte gehen deshalb nur über die Standardeingabe. */
+const sfJob = (cfg: Config, args: string[], input?: string) =>
+  run(["sudo", "-n", "-H", "-u", cfg.agentUser, cfg.sfJob, ...args], { input: input ?? "" });
 
 // ---------- Dateien aus Job-Ordnern ----------
-// Der Container kann in seinem Job-Ordner beliebige Dateien anlegen, auch Symlinks auf Dateien des Servers.
-// Der Runner läuft als root: Er liest und schreibt dort deshalb nur normale Dateien und folgt keinen Links.
+// Der Agent kann in seinem Job-Ordner beliebige Dateien anlegen, auch Symlinks auf deine Dateien.
+// Der Runner liest dort deshalb nur normale Dateien und folgt keinen Links. Schreiben geht nur über sf-job.
 
 /** Liest eine normale Datei (keine Symlinks, keine Geräte oder Pipes). Bei großen Dateien das Ende. */
 export function readJobFile(path: string, maxBytes = 1_000_000): string | null {
@@ -122,13 +131,6 @@ export function readJobFile(path: string, maxBytes = 1_000_000): string | null {
     }
     return buf.subarray(0, off).toString("utf8");
   } finally { closeSync(fd); }
-}
-
-/** Legt eine Datei neu an (ein vorhandener Link wird entfernt, nicht verfolgt) und übergibt sie dem Container-Nutzer. */
-export function writeJobFile(path: string, content: string, uid = CONTAINER_UID, gid = uid) {
-  rmSync(path, { force: true });
-  const fd = openSync(path, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o644);
-  try { writeSync(fd, content); fchownSync(fd, uid, gid); } finally { closeSync(fd); }
 }
 
 const readJobJson = (path: string, maxBytes = 200_000): any => {
@@ -289,25 +291,64 @@ async function syncBoard(cfg: Config, url: string, status: string, step?: string
 
 // ---------- Jobs ----------
 
-const containerName = (repo: string, n: number) => `sf-${repo.replace(/[^a-zA-Z0-9]+/g, "-").toLowerCase()}-${n}`;
-const jobDir = (cfg: Config, repo: string, n: number) => join(cfg.dataDir, "jobs", `${repo.replace("/", "__")}__${n}`);
-const scenarioDir = (cfg: Config, repo: string, n: number) => join(cfg.dataDir, "scenarios", `${repo.replace("/", "__")}__${n}`);
-const agentLimits = (cfg: Config) => ["--memory", cfg.containerMemory, "--memory-swap", cfg.containerMemory, "--pids-limit", "4096", "--shm-size", "1g"];
+export const jobId = (repo: string, n: number) => `${repo.replace("/", "__")}__${n}`;
+const jobDir = (cfg: Config, repo: string, n: number) => join(cfg.agentJobsDir, jobId(repo, n));
+const scenarioDir = (cfg: Config, repo: string, n: number) => join(cfg.dataDir, "scenarios", jobId(repo, n));
 
-async function listContainers(): Promise<Container[]> {
-  const names = (await docker(["ps", "-a", "--filter", "label=software-factory=1", "--format", "{{.Names}}"])).split("\n").filter(Boolean);
-  const result: Container[] = [];
-  for (const name of names) {
-    const info = JSON.parse(await docker(["inspect", name]))[0];
-    result.push({
-      name, repo: info.Config.Labels["sf.repo"], issue: Number(info.Config.Labels["sf.issue"]),
-      phase: (info.Config.Labels["sf.phase"] ?? "build") as Phase,
-      mode: info.Config.Labels["sf.mode"] ?? "new",
-      finishedAt: info.State.FinishedAt,
-      running: info.State.Running, startedAt: info.State.StartedAt, exitCode: info.State.ExitCode,
-    });
-  }
-  return result;
+// Job-Einträge des Runners: was gestartet wurde. Ersetzt die Container-Labels und liegt in deinem Home.
+type JobRecord = { id: string; kind: "issue" | "improve"; repo: string; issue: number; phase: Phase; mode: string; startedAt: string };
+const recordDir = (cfg: Config) => join(cfg.dataDir, "active");
+const recordFile = (cfg: Config, id: string) => join(recordDir(cfg), `${id}.json`);
+function writeRecord(cfg: Config, r: JobRecord) {
+  mkdirSync(recordDir(cfg), { recursive: true });
+  writeFileSync(recordFile(cfg, r.id), JSON.stringify(r));
+}
+const removeRecord = (cfg: Config, id: string) => rmSync(recordFile(cfg, id), { force: true });
+
+/** Lebt der Prozess noch? Für Prozesse eines anderen Nutzers meldet kill(pid, 0) EPERM, das heißt: läuft. */
+export function processAlive(pid: number): boolean {
+  if (!Number.isInteger(pid) || pid <= 1) return false;
+  try { process.kill(pid, 0); return true; } catch (e: any) { return e?.code === "EPERM"; }
+}
+
+/** Zustand eines Jobs aus seinem Ordner (job.json von sf-job beim Start, exit.json am Ende). */
+export function jobState(dir: string, alive = processAlive): { running: boolean; exitCode: number; finishedAt?: string } {
+  const started = readJobJson(join(dir, "job.json"), 10_000);
+  const exit = readJobJson(join(dir, "exit.json"), 10_000);
+  if (exit && Number.isInteger(exit.exitCode)) return { running: false, exitCode: exit.exitCode, finishedAt: String(exit.finishedAt ?? "") || undefined };
+  if (started && alive(Number(started.pid))) return { running: true, exitCode: 0 };
+  return { running: false, exitCode: -1 }; // verschwunden ohne Ergebnis (z. B. Neustart des Macs)
+}
+
+function listRecords(cfg: Config): JobRecord[] {
+  let files: string[] = [];
+  try { files = readdirSync(recordDir(cfg)).filter((f) => f.endsWith(".json")); } catch { return []; }
+  return files.flatMap((f) => { try { return [JSON.parse(readFileSync(join(recordDir(cfg), f), "utf8")) as JobRecord]; } catch { return []; } });
+}
+
+function listJobs(cfg: Config): Job[] {
+  return listRecords(cfg).filter((r) => r.kind === "issue").map((r) => {
+    const st = jobState(join(cfg.agentJobsDir, r.id));
+    return { id: r.id, repo: r.repo, issue: r.issue, phase: r.phase, mode: r.mode, startedAt: r.startedAt,
+      running: st.running, exitCode: st.exitCode, finishedAt: st.finishedAt ?? new Date().toISOString() };
+  });
+}
+
+/** Umgebung für einen Job, als KEY=WERT-Zeilen für sf-job (nie auf der Kommandozeile, dort wäre sie für alle sichtbar). */
+export function jobEnv(vars: Record<string, string | number>): string {
+  return Object.entries(vars).map(([k, v]) => {
+    const value = String(v);
+    if (/[\r\n]/.test(value)) throw new Error(`Wert für ${k} enthält einen Zeilenumbruch`);
+    return `${k}=${value}`;
+  }).join("\n") + "\n";
+}
+
+async function authEnv(): Promise<Record<string, string>> {
+  const ghToken = (await gh(["auth", "token"])).trim();
+  const claude: Record<string, string> = process.env.CLAUDE_CODE_OAUTH_TOKEN
+    ? { CLAUDE_CODE_OAUTH_TOKEN: process.env.CLAUDE_CODE_OAUTH_TOKEN }
+    : { ANTHROPIC_API_KEY: process.env.ANTHROPIC_API_KEY ?? "" };
+  return { GH_TOKEN: ghToken, ...claude };
 }
 
 /** Workflow für ein Repo: Eintrag in `workflows`, sonst der allgemeine `workflow`. */
@@ -339,7 +380,9 @@ export function buildPrompt(cfg: Config, repo: string, issue: Issue, phase: Phas
   return [
     `# Auftrag`,
     `- Repo: ${repo}`, `- Issue: #${issue.number} (${issue.url})`, `- Branch: factory/${issue.number}`,
-    `- Workflow: ${workflow} (Beschreibung: /factory/workflows/${workflow}/workflow.md)`,
+    `- Workflow: ${workflow} (Beschreibung: ${FACTORY_HOME}/workflows/${workflow}/workflow.md)`,
+    `- Job-Ordner ($FACTORY_WORK): ${jobDir(cfg, repo, issue.number)}`,
+    ...(phase !== "build" ? [`- Testszenarien ($FACTORY_SCENARIOS): ${jobDir(cfg, repo, issue.number)}/scenarios`] : []),
     `- Phase: ${phase === "check" ? "Prüfung" : phase === "build" ? "Bau" : "Abnahme"}`,
     `- Modus: ${modeText[mode]}`,
     ...(extra ? [`- ${extra}`] : []),
@@ -349,59 +392,30 @@ export function buildPrompt(cfg: Config, repo: string, issue: Issue, phase: Phas
   ].join("\n");
 }
 
-/** Job-Image für ein Repo: Standard-Image oder, falls das Repo .factory/Dockerfile hat, ein darauf aufbauendes eigenes. */
-async function imageFor(cfg: Config, repo: string): Promise<string> {
-  let file: { sha: string; content: string };
-  try { file = JSON.parse(await gh(["api", `repos/${repo}/contents/.factory/Dockerfile`])); } catch { return cfg.image; }
-  const base = (await docker(["image", "inspect", cfg.image, "--format", "{{.Id}}"])).trim().replace("sha256:", "").slice(0, 12);
-  const tag = `sf-job-${repo.replace(/[^a-zA-Z0-9]+/g, "-").toLowerCase()}:${file.sha.slice(0, 12)}-${base}`;
-  const exists = await docker(["image", "inspect", tag]).then(() => true).catch(() => false);
-  if (!exists) {
-    const dir = join(cfg.dataDir, "images", repo.replace("/", "__"));
-    mkdirSync(dir, { recursive: true });
-    writeFileSync(join(dir, "Dockerfile"), Buffer.from(file.content, "base64").toString("utf8"));
-    log("image:building", { repo, tag });
-    await docker(["build", "-q", "-t", tag, dir], undefined, 45 * 60_000);
-    log("image:built", { repo, tag });
-  }
-  return tag;
-}
-
 async function launch(cfg: Config, repo: string, issue: Issue, phase: Phase, mode: Mode, prUrl?: string, extra?: string) {
-  const name = containerName(repo, issue.number);
-  const dir = jobDir(cfg, repo, issue.number);
-  mkdirSync(dir, { recursive: true });
-  chownSync(dir, CONTAINER_UID, CONTAINER_UID);
-  for (const f of ["status.json", "verify.json", "verify.md"]) rmSync(join(dir, f), { force: true });
-  writeJobFile(join(dir, "prompt.md"), buildPrompt(cfg, repo, issue, phase, mode, prUrl, extra));
+  const id = jobId(repo, issue.number);
+  await sfJob(cfg, ["prepare", id]);
+  await sfJob(cfg, ["write", id, "prompt.md"], buildPrompt(cfg, repo, issue, phase, mode, prUrl, extra));
 
   if (phase === "check" && !issue.comments.some((c) => isFactoryComment(c) && c.body.includes(`${MARK}claimed`))) {
     await comment(repo, issue.number, "claimed",
       `🏭 Die Factory hat das Issue übernommen und prüft es jetzt. Den Fortschritt siehst du am Status (Label bzw. Board).`);
   }
   const status = phase === "check" ? "checking" : phase === "build" ? "working" : "accepting";
-  // Testszenarien liegen außerhalb des Repos: Prüfung schreibt sie, Abnahme liest sie, der Bau sieht sie nie
-  const scen = scenarioDir(cfg, repo, issue.number);
-  mkdirSync(scen, { recursive: true });
-  chownSync(scen, CONTAINER_UID, CONTAINER_UID);
-  const scenarioMount = phase === "check" ? ["-v", `${scen}:/scenarios`] : phase === "accept" ? ["-v", `${scen}:/scenarios:ro`] : [];
+  // Testszenarien liegen beim Runner: Prüfung schreibt sie, Abnahme liest sie, der Bau sieht sie nie
+  await sfJob(cfg, ["rm-scenarios", id]);
+  const saved = readJobFile(join(scenarioDir(cfg, repo, issue.number), "scenarios.md"));
+  if (phase !== "build" && saved) await sfJob(cfg, ["write", id, "scenarios/scenarios.md"], saved);
   await setStage(repo, issue, status);
   await syncBoard(cfg, issue.url, status);
 
-  const ghToken = (await gh(["auth", "token"])).trim();
-  const authVar = process.env.CLAUDE_CODE_OAUTH_TOKEN ? "CLAUDE_CODE_OAUTH_TOKEN" : "ANTHROPIC_API_KEY";
-  await docker(["rm", "-f", name]).catch(() => {});
-  await docker([
-    "run", "-d", "--name", name,
-    "--label", "software-factory=1", "--label", `sf.repo=${repo}`, "--label", `sf.issue=${issue.number}`, "--label", `sf.phase=${phase}`, "--label", `sf.mode=${mode}`,
-    ...agentLimits(cfg),
-    "-e", `REPO=${repo}`, "-e", `ISSUE=${issue.number}`, "-e", `BRANCH=factory/${issue.number}`,
-    "-e", `MODEL=${cfg.model}`, "-e", `WORKFLOW=${workflowFor(cfg, repo)}`, "-e", `PHASE=${phase}`, "-e", `MODE=${mode}`,
-    "-e", "GH_TOKEN", "-e", authVar, // Werte kommen aus der Umgebung, nicht aus der Kommandozeile
-    "-v", `${dir}:/work`, ...scenarioMount,
-    await imageFor(cfg, repo),
-  ], { GH_TOKEN: ghToken });
-  log("job:started", { repo, issue: issue.number, phase, mode, container: name });
+  const env = jobEnv({
+    REPO: repo, ISSUE: issue.number, BRANCH: `factory/${issue.number}`, MODEL: cfg.model,
+    WORKFLOW: workflowFor(cfg, repo), PHASE: phase, MODE: mode, ...(await authEnv()),
+  });
+  await sfJob(cfg, ["start", id, "entrypoint"], env);
+  writeRecord(cfg, { id, kind: "issue", repo, issue: issue.number, phase, mode, startedAt: new Date().toISOString() });
+  log("job:started", { repo, issue: issue.number, phase, mode, job: id });
 }
 
 /** Nach einem Bau-Lauf: Sind die Pflicht-Checks auf genau dem gepushten Stand grün und ist die Spec unverändert? */
@@ -424,9 +438,18 @@ async function checkBuild(repo: string, issue: number, dir: string, prUrl?: stri
   return null;
 }
 
-/** Wertet einen beendeten Container aus und räumt ihn weg. `reason` = Grund, warum der Runner ihn beendet hat. */
-async function finish(cfg: Config, c: Container, reason?: string) {
+/** Wertet einen beendeten Job aus. `reason` = Grund, warum der Runner ihn beendet hat. Der Job-Ordner bleibt (Repo für die nächste Phase). */
+async function finish(cfg: Config, c: Job, reason?: string) {
   const dir = jobDir(cfg, c.repo, c.issue);
+  // Testszenarien aus der Prüfung zum Runner holen und aus dem Job-Ordner entfernen, bevor der Bau startet
+  if (c.phase === "check") {
+    const scen = readJobFile(join(dir, "scenarios", "scenarios.md"));
+    if (scen) {
+      mkdirSync(scenarioDir(cfg, c.repo, c.issue), { recursive: true });
+      writeFileSync(join(scenarioDir(cfg, c.repo, c.issue), "scenarios.md"), scen);
+    }
+  }
+  if (c.phase !== "build") await sfJob(cfg, ["rm-scenarios", c.id]).catch((e) => log("scenarios:cleanup-error", { job: c.id, error: String(e) }));
   const status: { status?: string; step?: string; pr?: string; unresolved?: boolean } = readJobJson(join(dir, "status.json")) ?? {};
   let result: any = {};
   const tail = readJobFile(join(dir, "claude.jsonl"), 500_000) ?? "";
@@ -483,128 +506,7 @@ async function finish(cfg: Config, c: Container, reason?: string) {
       (detail ? "Letzte Ausgabe:\n```\n" + detail + "\n```\n\n" : "") +
       `_Schreib einen Kommentar mit einem Hinweis, dann versucht die Factory es erneut._`);
   }
-  await docker(["rm", "-f", c.name]).catch(() => {});
-}
-
-// ---------- Vorschau pro Pull Request (optional) ----------
-
-const CADDYFILE = "/etc/software-factory/Caddyfile";
-const PREVIEW_PORT = (slot: number) => 4000 + slot; // von außen erreichbar (mit Passwort)
-const INTERNAL_PORT = (slot: number) => 5000 + slot; // nur lokal, dahinter läuft die App
-let caddyHash: string | null = null;
-let caddyFresh = false; // Caddy einmal pro Runner-Start neu aufsetzen (Konfiguration kann sich geändert haben)
-const previewNoticePosted = new Set<string>();
-
-type Preview = { name: string; repo: string; issue: number; sha: string; slot: number; running: boolean };
-
-async function listPreviews(): Promise<Preview[]> {
-  const names = (await docker(["ps", "-a", "--filter", "label=sf.preview=1", "--format", "{{.Names}}"])).split("\n").filter(Boolean);
-  const result: Preview[] = [];
-  for (const name of names) {
-    const info = JSON.parse(await docker(["inspect", name]))[0];
-    const l = info.Config.Labels;
-    result.push({ name, repo: l["sf.repo"], issue: Number(l["sf.issue"]), sha: l["sf.sha"], slot: Number(l["sf.slot"]), running: info.State.Running });
-  }
-  return result;
-}
-
-export const previewLink = (cfg: Config, slot: number) =>
-  cfg.preview?.domain ? `https://${cfg.preview.domain}:${PREVIEW_PORT(slot)}` : `http://${cfg.preview?.host}:${PREVIEW_PORT(slot)}`;
-
-export function caddyConfig(cfg: Config, slots: number[], hash: string): string {
-  const domain = cfg.preview?.domain;
-  // Mit Domain holt Caddy selbst ein Zertifikat (Ports 80 und 443 müssen erreichbar sein). Ohne Domain nur HTTP.
-  const global = domain ? `{\n  admin localhost:2019\n}` : `{\n  auto_https off\n  admin localhost:2019\n}`;
-  const blocks = slots.map((slot) =>
-    `${domain ? `${domain}:${PREVIEW_PORT(slot)}` : `:${PREVIEW_PORT(slot)}`} {\n  basic_auth {\n    factory ${hash}\n  }\n  reverse_proxy 127.0.0.1:${INTERNAL_PORT(slot)}\n}`);
-  if (domain) blocks.unshift(`${domain} {\n  respond "Software Factory: Vorschauen laufen auf eigenen Ports." 200\n}`);
-  return `${global}\n\n${blocks.join("\n\n")}\n`;
-}
-
-async function writeCaddy(cfg: Config, previews: Preview[]) {
-  if (!cfg.preview) return;
-  if (!caddyHash) caddyHash = (await docker(["run", "--rm", "caddy:2-alpine", "caddy", "hash-password", "--plaintext", cfg.preview.password])).trim();
-  writeFileSync(CADDYFILE, caddyConfig(cfg, previews.map((p) => p.slot), caddyHash));
-  const running = (await docker(["ps", "--filter", "name=^sf-caddy$", "--format", "{{.Names}}"])).trim();
-  if (!running || !caddyFresh) {
-    await docker(["rm", "-f", "sf-caddy"]).catch(() => {});
-    // Zertifikate liegen im Volume sf-caddy-data und überleben Neustarts
-    await docker(["run", "-d", "--name", "sf-caddy", "--network", "host", "--restart", "unless-stopped",
-      "-v", `${CADDYFILE}:/etc/caddy/Caddyfile:ro`, "-v", "sf-caddy-data:/data", "caddy:2-alpine"]);
-    caddyFresh = true;
-  } else {
-    await docker(["exec", "sf-caddy", "caddy", "reload", "--config", "/etc/caddy/Caddyfile", "--adapter", "caddyfile"]);
-  }
-}
-
-const previewDir = (cfg: Config, name: string) => join(cfg.dataDir, "previews", name);
-
-/** Startet/aktualisiert Vorschauen für offene Factory-PRs und räumt alte weg. */
-async function syncPreviews(cfg: Config, repo: string, issues: Issue[]) {
-  if (!cfg.preview) return;
-  const max = cfg.preview.max ?? 1;
-  let previews = (await listPreviews()).filter((p) => p.repo === repo);
-  const wanted = new Map<number, { url: string; number: number; sha: string }>();
-  for (const issue of issues.filter((i) => stageOf(i) === "review")) {
-    const pr = JSON.parse(await gh(["pr", "list", "-R", repo, "--head", `factory/${issue.number}`, "--state", "open", "--json", "number,url,headRefOid"]))[0];
-    if (pr) wanted.set(issue.number, { url: pr.url, number: pr.number, sha: pr.headRefOid });
-  }
-
-  let changed = !caddyFresh;
-  // Weg mit Vorschauen ohne offenen PR, mit altem Stand oder abgestürzt
-  for (const p of previews) {
-    const w = wanted.get(p.issue);
-    if (!w || w.sha !== p.sha || !p.running) {
-      await docker(["rm", "-f", p.name]).catch(() => {});
-      rmSync(previewDir(cfg, p.name), { recursive: true, force: true });
-      log("preview:stopped", { repo, issue: p.issue, reason: !w ? "kein offener PR" : w.sha !== p.sha ? "neuer Stand" : "abgestürzt" });
-      changed = true;
-    }
-  }
-  const all = await listPreviews();
-  previews = all.filter((p) => p.repo === repo);
-  const usedSlots = new Set(all.map((p) => p.slot));
-
-  for (const [issueNr, pr] of wanted) {
-    if (previews.some((p) => p.issue === issueNr)) continue;
-    const slot = Array.from({ length: max }, (_, i) => i + 1).find((s) => !usedSlots.has(s));
-    if (!slot) { log("preview:no-slot", { repo, issue: issueNr }); continue; }
-    usedSlots.add(slot);
-    const name = `sf-preview-${repo.replace(/[^a-zA-Z0-9]+/g, "-").toLowerCase()}-${issueNr}`;
-    const image = await imageFor(cfg, repo);
-
-    // 1. Quellcode in einem kurzen Container mit GitHub-Zugang holen …
-    const src = previewDir(cfg, name);
-    rmSync(src, { recursive: true, force: true });
-    mkdirSync(src, { recursive: true });
-    chownSync(src, CONTAINER_UID, CONTAINER_UID);
-    const ghToken = (await gh(["auth", "token"])).trim();
-    await docker(["run", "--rm", "-e", `REPO=${repo}`, "-e", `BRANCH=factory/${issueNr}`, "-e", "GH_TOKEN",
-      "-v", `${src}:/src`, "--entrypoint", "bash", image, "-c",
-      `gh auth setup-git >/dev/null && gh repo clone "$REPO" /src/app -- --quiet --depth 1 --branch "$BRANCH"`], { GH_TOKEN: ghToken });
-
-    // 2. … und die App ohne jegliche Zugangsdaten starten
-    await docker(["run", "-d", "--name", name,
-      "--label", "sf.preview=1", "--label", `sf.repo=${repo}`, "--label", `sf.issue=${issueNr}`,
-      "--label", `sf.sha=${pr.sha}`, "--label", `sf.slot=${slot}`,
-      "-p", `127.0.0.1:${INTERNAL_PORT(slot)}:3000`,
-      "--memory", cfg.preview.memory ?? "1500m", "--pids-limit", "2048",
-      "-v", `${src}/app:/app`, "--entrypoint", "/factory/preview.sh", image]);
-    changed = true;
-    const link = previewLink(cfg, slot);
-    log("preview:started", { repo, issue: issueNr, pr: pr.number, url: link });
-
-    const key = `${repo}#${pr.number}`;
-    if (!previewNoticePosted.has(key)) {
-      const comments = JSON.parse(await gh(["pr", "view", String(pr.number), "-R", repo, "--json", "comments"])).comments as Comment[];
-      if (!comments.some((c) => isFactoryComment(c) && c.body.includes(`${MARK}preview -->`))) {
-        await gh(["pr", "comment", String(pr.number), "-R", repo, "--body-file", "-"],
-          `${MARK}preview -->\n### 🔍 Vorschau zum Durchklicken\n\n${link}\n\nLogin: \`factory\` · Passwort: steht in \`/etc/software-factory/config.json\` auf dem Server.\n\n_Die Vorschau braucht nach jedem neuen Stand 1–2 Minuten zum Starten. Nach Merge oder Schließen des PRs wird sie entfernt._`);
-      }
-      previewNoticePosted.add(key);
-    }
-  }
-  if (changed) await writeCaddy(cfg, await listPreviews());
+  removeRecord(cfg, c.id);
 }
 
 // ---------- Verbesserungs-Lauf ----------
@@ -612,22 +514,22 @@ async function syncPreviews(cfg: Config, repo: string, issues: Issue[]) {
 // Auslöser: `factory-improve` (legt eine Anforderungs-Datei an) oder automatisch alle improve.everyDays Tage.
 // Belegt einen Agent-Platz wie jeder andere Lauf.
 
+const IMPROVE_ID = "improve";
+
 async function improveRunning(cfg: Config): Promise<boolean> {
-  const lines = (await docker(["ps", "-a", "--filter", "label=sf.improve=1", "--format", "{{.Names}}|{{.State}}|{{.RunningFor}}"])).trim().split("\n").filter(Boolean);
-  let running = false;
-  for (const line of lines) {
-    const [name, state] = line.split("|");
-    if (state === "running") {
-      const started = JSON.parse(await docker(["inspect", name]))[0].State.StartedAt;
-      if ((Date.now() - Date.parse(started)) / 60000 <= cfg.jobTimeoutMinutes) { running = true; continue; }
-      log("improve:timeout", { container: name });
-      await docker(["kill", name]).catch(() => {});
-    }
-    const out = await docker(["logs", "--tail", "5", name]).catch(() => "");
-    log("improve:finished", { container: name, tail: redact(out.trim().slice(-600)) });
-    await docker(["rm", "-f", name]).catch(() => {});
+  const rec = listRecords(cfg).find((r) => r.kind === "improve");
+  if (!rec) return false;
+  const dir = join(cfg.agentJobsDir, IMPROVE_ID);
+  const st = jobState(dir);
+  if (st.running) {
+    if ((Date.now() - Date.parse(rec.startedAt)) / 60000 <= cfg.jobTimeoutMinutes) return true;
+    log("improve:timeout", { job: IMPROVE_ID });
+    await sfJob(cfg, ["kill", IMPROVE_ID]).catch(() => {});
   }
-  return running;
+  const out = readJobFile(join(dir, "run.log"), 2000) ?? "";
+  log("improve:finished", { exitCode: st.exitCode, tail: redact(out.trim().slice(-600)) });
+  removeRecord(cfg, IMPROVE_ID);
+  return false;
 }
 
 async function maybeImprove(cfg: Config, freeSlots: number) {
@@ -641,19 +543,15 @@ async function maybeImprove(cfg: Config, freeSlots: number) {
   if (!cfg.factoryRepo) { log("improve:error", { error: "factoryRepo fehlt in der Config" }); return; }
   writeFileSync(lastRun, new Date().toISOString());
 
-  const work = join(cfg.dataDir, "improve-work");
-  const runs = join(cfg.dataDir, "runs");
+  mkdirSync(join(cfg.dataDir, "runs"), { recursive: true });
   const metrics = join(cfg.dataDir, "metrics.jsonl");
-  mkdirSync(work, { recursive: true }); mkdirSync(runs, { recursive: true });
   if (!existsSync(metrics)) writeFileSync(metrics, "");
-  chownSync(work, CONTAINER_UID, CONTAINER_UID);
-  const ghToken = (await gh(["auth", "token"])).trim();
-  const authVar = process.env.CLAUDE_CODE_OAUTH_TOKEN ? "CLAUDE_CODE_OAUTH_TOKEN" : "ANTHROPIC_API_KEY";
-  await docker(["run", "-d", "--name", "sf-improve", "--label", "sf.improve=1",
-    ...agentLimits(cfg),
-    "-e", `REPO=${cfg.factoryRepo}`, "-e", `MODEL=${cfg.model}`, "-e", "GH_TOKEN", "-e", authVar,
-    "-v", `${work}:/work`, "-v", `${runs}:/data/runs:ro`, "-v", `${metrics}:/data/metrics.jsonl:ro`,
-    "--entrypoint", "/factory/improve.sh", cfg.image], { GH_TOKEN: ghToken });
+  await sfJob(cfg, ["prepare", IMPROVE_ID]);
+  // Läufe und Metriken als Kopie in den Job-Ordner: factory-agent kann dein Home nicht lesen
+  await run(["sh", "-c", 'tar -C "$1" -cf - runs metrics.jsonl | sudo -n -H -u "$2" "$3" unpack improve data',
+    "sh", cfg.dataDir, cfg.agentUser, cfg.sfJob]);
+  await sfJob(cfg, ["start", IMPROVE_ID, "improve"], jobEnv({ REPO: cfg.factoryRepo, MODEL: cfg.model, ...(await authEnv()) }));
+  writeRecord(cfg, { id: IMPROVE_ID, kind: "improve", repo: cfg.factoryRepo, issue: 0, phase: "build", mode: "new", startedAt: new Date().toISOString() });
   log("improve:started", { repo: cfg.factoryRepo });
 }
 
@@ -671,7 +569,7 @@ async function lostJob(cfg: Config, repo: string, issue: Issue): Promise<boolean
   return false;
 }
 
-async function tickRepo(cfg: Config, repo: string, containers: Container[], slots: { free: number }) {
+async function tickRepo(cfg: Config, repo: string, jobs: Job[], slots: { free: number }) {
   const issues: Issue[] = (await listOpenIssues(cfg, repo))
     // Sub-Issues (z. B. Tickets aus /to-tickets) sind Teil ihrer Spec und keine eigenen Aufgaben
     .filter((i) => !i.parent);
@@ -679,10 +577,10 @@ async function tickRepo(cfg: Config, repo: string, containers: Container[], slot
   const openNumbers = new Set(issues.map((i) => i.number));
 
   // Label entfernt oder Issue geschlossen → laufenden Job stoppen und als beendet erfassen
-  for (const c of containers.filter((c) => c.repo === repo && !openNumbers.has(c.issue))) {
+  for (const c of jobs.filter((c) => c.repo === repo && !openNumbers.has(c.issue))) {
     log("job:stopped", { repo, issue: c.issue, reason: "Label entfernt oder Issue geschlossen" });
-    await docker(["kill", c.name]).catch(() => {});
-    await docker(["rm", "-f", c.name]).catch(() => {});
+    await sfJob(cfg, ["kill", c.id]).catch(() => {});
+    removeRecord(cfg, c.id);
     slots.free++;
   }
 
@@ -699,7 +597,7 @@ async function tickRepo(cfg: Config, repo: string, containers: Container[], slot
     if (await findPr(repo, issue.number, "merged")) {
       await setStage(repo, issue, "done");
       await syncBoard(cfg, issue.url, "done");
-      rmSync(jobDir(cfg, repo, issue.number), { recursive: true, force: true });
+      await sfJob(cfg, ["rm", jobId(repo, issue.number)]).catch((e) => log("job:cleanup-error", { repo, issue: issue.number, error: String(e) }));
       rmSync(scenarioDir(cfg, repo, issue.number), { recursive: true, force: true });
       rmSync(stateFile(cfg, repo, issue.number), { force: true });
       log("job:done", { repo, issue: issue.number });
@@ -708,7 +606,7 @@ async function tickRepo(cfg: Config, repo: string, containers: Container[], slot
 
   for (const issue of issues) {
     const status = stageOf(issue);
-    const running = containers.find((c) => c.repo === repo && c.issue === issue.number && openNumbers.has(c.issue));
+    const running = jobs.find((c) => c.repo === repo && c.issue === issue.number && openNumbers.has(c.issue));
     if (running) {
       // Genauen Schritt aus dem laufenden Job aufs Board bringen
       const step = readJobJson(join(jobDir(cfg, repo, issue.number), "status.json"), 10_000)?.step || undefined;
@@ -760,21 +658,19 @@ async function tickRepo(cfg: Config, repo: string, containers: Container[], slot
     }
     slots.free--;
   }
-
-  await syncPreviews(cfg, repo, issues).catch((e) => log("preview:error", { repo, error: String(e) }));
 }
 
 async function tick(cfg: Config) {
-  let containers = await listContainers();
+  let jobs = listJobs(cfg);
 
-  // 1. Beendete Container auswerten, zu lange laufende stoppen und als Fehlschlag erfassen
-  for (const c of containers) {
+  // 1. Beendete Jobs auswerten, zu lange laufende stoppen und als Fehlschlag erfassen
+  for (const c of jobs) {
     try {
       if (!c.running) { await finish(cfg, c); continue; }
       const minutes = (Date.now() - Date.parse(c.startedAt)) / 60000;
       if (minutes > cfg.jobTimeoutMinutes) {
         log("job:timeout", { repo: c.repo, issue: c.issue, minutes: Math.round(minutes) });
-        await docker(["kill", c.name]).catch(() => {});
+        await sfJob(cfg, ["kill", c.id]).catch(() => {});
         await finish(cfg, { ...c, running: false, exitCode: 137, finishedAt: new Date().toISOString() },
           `Zeitlimit von ${cfg.jobTimeoutMinutes} Minuten überschritten.`);
       }
@@ -782,13 +678,13 @@ async function tick(cfg: Config) {
       log("finish:error", { repo: c.repo, issue: c.issue, error: String(e) });
     }
   }
-  containers = (await listContainers()).filter((c) => c.running);
+  jobs = listJobs(cfg).filter((c) => c.running);
   const improving = await improveRunning(cfg);
-  const slots = { free: cfg.maxParallel - containers.length - (improving ? 1 : 0) };
+  const slots = { free: cfg.maxParallel - jobs.length - (improving ? 1 : 0) };
 
   // Ein fehlerhaftes Repo darf die anderen nicht blockieren
   for (const repo of cfg.repos) {
-    try { await tickRepo(cfg, repo, containers, slots); }
+    try { await tickRepo(cfg, repo, jobs, slots); }
     catch (e) { log("repo:error", { repo, error: String(e) }); }
   }
 
@@ -805,13 +701,17 @@ async function main() {
   if (process.env.CLAUDE_CODE_OAUTH_TOKEN && process.env.ANTHROPIC_API_KEY) {
     log("config:warning", { warning: "Beide Login-Arten gesetzt. Es wird nur CLAUDE_CODE_OAUTH_TOKEN an die Jobs gegeben." });
   }
-  CONTAINER_UID = Number((await docker(["run", "--rm", "--entrypoint", "id", cfg.image, "-u"])).trim());
+  // Darf der Runner Jobs als factory-agent starten? (sudoers-Regel aus scripts/install-mac.sh)
+  try { await sfJob(cfg, ["rm", "_selftest"]); }
+  catch (e) {
+    log("config:error", { error: `sf-job lässt sich nicht als ${cfg.agentUser} ausführen. Ist scripts/install-mac.sh gelaufen?`, detail: String(e) });
+    process.exit(1);
+  }
   FACTORY_LOGIN = (await gh(["api", "user", "--jq", ".login"])).trim();
   await initBoard(cfg);
   log("runner:started", {
     login: FACTORY_LOGIN, allowedUsers: cfg.allowedUsers ?? [],
-    preview: cfg.preview ? previewLink(cfg, 1).replace(/:4001$/, ":4001…") : "aus",
-    containerUid: CONTAINER_UID, repos: cfg.repos, maxParallel: cfg.maxParallel, model: cfg.model, workflow: cfg.workflow, workflows: cfg.workflows ?? {},
+    agentUser: cfg.agentUser, repos: cfg.repos, maxParallel: cfg.maxParallel, model: cfg.model, workflow: cfg.workflow, workflows: cfg.workflows ?? {},
   });
   while (true) {
     try {

@@ -1,0 +1,94 @@
+#!/bin/bash
+# sf-job: das einzige Programm, das der Runner als Nutzer factory-agent ausführen darf (sudoers).
+# Verwaltet die Job-Ordner unter ~factory-agent/jobs/<id>. Der Runner kann dort lesen, aber nicht schreiben.
+#
+#   sf-job prepare <id>                 Ordner anlegen, Ergebnisse des letzten Laufs entfernen
+#   sf-job write <id> <datei>           Standardeingabe nach <datei> (nur prompt.md, scenarios/scenarios.md)
+#   sf-job rm-scenarios <id>            Testszenarien aus dem Job entfernen
+#   sf-job unpack <id> data             tar-Strom von der Standardeingabe nach data/ (Verbesserungs-Lauf)
+#   sf-job start <id> entrypoint|improve   Job im Hintergrund starten, Umgebung als KEY=WERT-Zeilen auf der Standardeingabe
+#   sf-job kill <id>                    laufenden Job beenden (ganze Prozessgruppe)
+#   sf-job rm <id>                      beenden und Ordner löschen
+#
+# Unter sudo ist die Umgebung leer. SF_JOB_ROOT und SF_HOME gelten nur bei direktem Aufruf (Tests).
+set -euo pipefail
+
+FACTORY_HOME="${SF_HOME:-/usr/local/share/software-factory}"
+# macOS-sudo behält HOME des Aufrufers: das echte Home aus der Benutzerdatenbank nehmen
+HOME=$(eval echo "~$(id -un)"); export HOME
+ROOT="${SF_JOB_ROOT:-$HOME/jobs}"
+# Claude Code liegt im eigenen Home von factory-agent, alles andere systemweit (Homebrew, Xcode)
+export PATH="$FACTORY_HOME/bin:$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+
+die() { echo "sf-job: $*" >&2; exit 2; }
+CMD="${1:-}"; ID="${2:-}"
+[[ "$ID" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,150}$ ]] && [[ "$ID" != *..* ]] || die "ungültige Job-ID '$ID'"
+DIR="$ROOT/$ID"
+
+now() { date -u +%Y-%m-%dT%H:%M:%SZ; }
+alive() { [ -f "$DIR/job.json" ] || return 1; local pid; pid=$(jq -r '.pid // empty' "$DIR/job.json" 2>/dev/null); [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; }
+stop() {
+  alive || return 0
+  local pid; pid=$(jq -r .pid "$DIR/job.json")
+  kill -TERM -- "-$pid" 2>/dev/null || kill -TERM "$pid" 2>/dev/null || true
+  for _ in 1 2 3 4 5 6 7 8 9 10; do alive || return 0; sleep 1; done
+  kill -KILL -- "-$pid" 2>/dev/null || kill -KILL "$pid" 2>/dev/null || true
+}
+
+case "$CMD" in
+  prepare)
+    mkdir -p "$ROOT" "$DIR"
+    chmod 755 "$ROOT" "$DIR"
+    alive && die "Job $ID läuft noch"
+    rm -f "$DIR"/{status.json,verify.json,verify.md,job.json,exit.json,claude.jsonl,claude.err,setup.log,prompt.md}
+    ;;
+  write)
+    case "${3:-}" in prompt.md|scenarios/scenarios.md) ;; *) die "Datei '${3:-}' nicht erlaubt" ;; esac
+    [ -d "$DIR" ] || die "Job $ID gibt es nicht"
+    mkdir -p "$(dirname "$DIR/$3")"
+    rm -f "$DIR/$3"
+    cat > "$DIR/$3"
+    ;;
+  rm-scenarios)
+    rm -rf "$DIR/scenarios"
+    ;;
+  unpack)
+    [ "${3:-}" = "data" ] || die "nur 'data' erlaubt"
+    rm -rf "$DIR/data"; mkdir -p "$DIR/data"
+    tar -x -C "$DIR/data" -f -
+    ;;
+  start)
+    case "${3:-}" in entrypoint) SCRIPT="$FACTORY_HOME/entrypoint.sh" ;; improve) SCRIPT="$FACTORY_HOME/improve.sh" ;; *) die "unbekanntes Skript '${3:-}'" ;; esac
+    [ -d "$DIR" ] || die "Job $ID gibt es nicht"
+    alive && die "Job $ID läuft schon"
+    # Nur bekannte Variablen übernehmen
+    while IFS= read -r line || [ -n "$line" ]; do
+      key="${line%%=*}"; val="${line#*=}"
+      case "$key" in
+        REPO|ISSUE|BRANCH|MODEL|WORKFLOW|PHASE|MODE|GH_TOKEN|CLAUDE_CODE_OAUTH_TOKEN|ANTHROPIC_API_KEY) export "$key=$val" ;;
+        "") ;;
+        *) die "Variable '$key' nicht erlaubt" ;;
+      esac
+    done
+    export FACTORY_HOME FACTORY_WORK="$DIR" FACTORY_SCENARIOS="$DIR/scenarios"
+    rm -f "$DIR/exit.json"
+    # Eigene Prozessgruppe (set -m), damit kill/rm alle Kindprozesse erreicht
+    set -m
+    ( set +e; cd "$DIR"; bash "$SCRIPT" > "$DIR/run.log" 2>&1 < /dev/null; code=$?
+      jq -n --argjson c "$code" --arg t "$(now)" '{exitCode:$c, finishedAt:$t}' > "$DIR/exit.json" ) > /dev/null 2>&1 < /dev/null &
+    PID=$!
+    set +m
+    jq -n --argjson p "$PID" --arg t "$(now)" '{pid:$p, startedAt:$t}' > "$DIR/job.json"
+    echo "$PID"
+    ;;
+  kill)
+    stop
+    ;;
+  rm)
+    stop
+    rm -rf "$DIR"
+    ;;
+  *)
+    die "unbekannter Befehl '$CMD'"
+    ;;
+esac

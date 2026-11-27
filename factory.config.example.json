@@ -3,21 +3,15 @@
     "DEIN-GITHUB-NAME/dein-repo"
   ],
   "label": "factory",
-  "maxParallel": 2,
+  "maxParallel": 1,
   "model": "opus",
   "workflow": "starter-kit",
   "pollSeconds": 60,
-  "jobTimeoutMinutes": 90,
-  "containerMemory": "3g",
+  "jobTimeoutMinutes": 120,
   "allowedUsers": [],
-  "preview": {
-    "host": "AUTO",
-    "domain": "",
-    "password": "AUTO",
-    "max": 1
-  },
   "factoryRepo": "AUTO",
   "improve": {
     "everyDays": 0
-  }
+  },
+  "agentUser": "factory-agent"
 }

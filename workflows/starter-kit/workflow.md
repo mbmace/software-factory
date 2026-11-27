@@ -28,7 +28,7 @@ features/
 - **Prüfung** (eigener, kurzer Lauf, baut nichts)
   - Feature: Spec vorhanden? Jedes Akzeptanzkriterium testbar? Widerspruchsfrei, passend zum Stack, Voraussetzungen erfüllt?
   - Bug: Ist klar, was falsch ist und was stattdessen passieren soll?
-  - Bei Freigabe: Testszenarien für die Abnahme schreiben (`/scenarios/scenarios.md`, außerhalb des Repos, der Entwickler-Agent sieht sie nie)
+  - Bei Freigabe: Testszenarien für die Abnahme schreiben (`$FACTORY_SCENARIOS/scenarios.md`, außerhalb des Repos, der Entwickler-Agent sieht sie nie)
   - Ergebnis: **Freigegeben**, **Rückfrage** oder **Abgelehnt** (Feature ohne Spec wird immer abgelehnt)
 - **Bau** (startet automatisch, sobald ein Platz frei ist)
   - Schritt **Architektur** → Skill `architecture` → `design.md` (Bug: reproduzieren, roter Test)

@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # Führt die Pflicht-Checks aus .factory/setup.json auf dem aktuellen Commit aus
-# und schreibt das Ergebnis nach /work/verify.json und /work/verify.md.
+# und schreibt das Ergebnis nach $FACTORY_WORK/verify.json und verify.md.
 # Der Runner akzeptiert einen Bau nur, wenn verify.json grün ist und zum gepushten Commit passt.
 #
 #   factory-verify            (im Repo-Ordner aufrufen, ohne uncommittete Änderungen)
 set -uo pipefail
 
-WORKDIR="${FACTORY_WORK:-/work}"
+WORKDIR="${FACTORY_WORK:?FACTORY_WORK fehlt}"
 cd "${1:-$WORKDIR/repo}"
 if [ -n "$(git status --porcelain)" ]; then
   echo "Es gibt uncommittete Änderungen. Erst committen und pushen, dann prüfen." >&2

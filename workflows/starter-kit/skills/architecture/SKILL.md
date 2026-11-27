@@ -18,7 +18,7 @@ If `docs/stack.md` does not exist, derive the stack from the repo (manifests, co
 
 1. Read `features/<folder>/spec.md`. It was written and approved by the human and is **read-only**: never change it. If it does not exist, stop and ask via `factory-report question "<what you found>" --question "<question with options>"`.
 2. Read `features/INDEX.md` and existing `design.md` files of related features
-3. Read `docs/stack.md` (binding stack + conventions) and the stack packs it lists under `/factory/workflows/starter-kit/stacks/<name>.md`. Read `docs/PRD.md`, `docs/design-system.md`, `docs/data-model.md` if present.
+3. Read `docs/stack.md` (binding stack + conventions) and the stack packs it lists under `/usr/local/share/software-factory/workflows/starter-kit/stacks/<name>.md`. Read `docs/PRD.md`, `docs/design-system.md`, `docs/data-model.md` if present.
 4. Check what exists: `git ls-files | head -200`
 5. Stay inside the stack from `docs/stack.md`. Do not introduce a new framework, database or service unless the spec cannot be done without it — then ask via `factory-report question … --question …`.
 

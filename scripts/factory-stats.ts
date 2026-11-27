@@ -1,4 +1,4 @@
-// factory-stats: Auswertung aller Factory-Läufe aus /var/lib/software-factory/metrics.jsonl
+// factory-stats: Auswertung aller Factory-Läufe aus ~/Library/Application Support/software-factory/metrics.jsonl
 // Weil jede Aufgabe denselben Ablauf durchläuft, lässt sich messen, ob eine Änderung
 // (Playbook, Skills, Modell) etwas bringt.
 //
@@ -15,7 +15,7 @@ type Run = {
   status: string; seconds: number | null; turns: number | null; costUsd: number | null; model?: string;
 };
 
-const file = process.env.FACTORY_METRICS ?? "/var/lib/software-factory/metrics.jsonl";
+const file = process.env.FACTORY_METRICS ?? `${process.env.HOME}/Library/Application Support/software-factory/metrics.jsonl`;
 const arg = (name: string) => { const i = process.argv.indexOf(name); return i > 0 ? process.argv[i + 1] : undefined; };
 const days = Number(arg("--tage") ?? 0);
 const repoFilter = arg("--repo");
