@@ -323,6 +323,14 @@ const waitFor = async (cond: () => boolean, ms = 5000) => {
   return cond();
 };
 
+test("die Job-ID des Selbsttests beim Start besteht die Prüfung in sf-job", async () => {
+  const { SELFTEST_JOB } = await import("./main.ts");
+  const { sf } = sfjobEnv();
+  const r = sf(["rm", SELFTEST_JOB]);
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(sf(["rm", "_selftest"]).status, 2, "IDs mit _ am Anfang lehnt sf-job ab");
+});
+
 test("sf-job lehnt ungültige Job-IDs und fremde Dateien ab", () => {
   const { sf } = sfjobEnv();
   assert.equal(sf(["prepare", "../x"]).status, 2);

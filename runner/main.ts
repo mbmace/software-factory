@@ -106,6 +106,8 @@ async function run(cmd: string[], opts: { input?: string; env?: Record<string, s
   return out;
 }
 const gh = (args: string[], input?: string) => run(["gh", ...args], { input });
+/** Job-ID für den Selbsttest beim Start. Muss die Prüfung in sf-job bestehen (beginnt mit Buchstabe oder Ziffer). */
+export const SELFTEST_JOB = "sf-selftest";
 /** sf-job als factory-agent. sudo setzt die Umgebung zurück, Werte gehen deshalb nur über die Standardeingabe.
  *  Start in "/": Aus deinem gesperrten Home heraus meldet die Shell des Agenten sonst getcwd-Fehler. */
 const sfJob = (cfg: Config, args: string[], input?: string) =>
@@ -704,7 +706,7 @@ async function main() {
     log("config:warning", { warning: "Beide Login-Arten gesetzt. Es wird nur CLAUDE_CODE_OAUTH_TOKEN an die Jobs gegeben." });
   }
   // Darf der Runner Jobs als factory-agent starten? (sudoers-Regel aus scripts/install-mac.sh)
-  try { await sfJob(cfg, ["rm", "_selftest"]); }
+  try { await sfJob(cfg, ["rm", SELFTEST_JOB]); }
   catch (e) {
     log("config:error", { error: `sf-job lässt sich nicht als ${cfg.agentUser} ausführen. Ist scripts/install-mac.sh gelaufen?`, detail: String(e) });
     process.exit(1);
