@@ -2,11 +2,11 @@
 // Weil jede Aufgabe denselben Ablauf durchläuft, lässt sich messen, ob eine Änderung
 // (Playbook, Skills, Modell) etwas bringt.
 //
-//   factory-stats                 alle Läufe
-//   factory-stats --tage 7        nur die letzten 7 Tage
-//   factory-stats --repo name     nur ein Repo (Teil des Namens reicht)
-//   factory-stats --seit 2026-11-12 [--bis 2026-11-19]   Zeitraum, z. B. vor/nach einer Playbook-Änderung
-//   factory-stats --json          Rohdaten zusammengefasst als JSON
+//   factory stats                 alle Läufe
+//   factory stats --tage 7        nur die letzten 7 Tage
+//   factory stats --repo name     nur ein Repo (Teil des Namens reicht)
+//   factory stats --seit 2026-11-12 [--bis 2026-11-19]   Zeitraum, z. B. vor/nach einer Playbook-Änderung
+//   factory stats --json          Rohdaten zusammengefasst als JSON
 
 import { existsSync, readFileSync } from "node:fs";
 

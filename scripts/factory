@@ -6,7 +6,7 @@
 #   factory restart    Runner neu starten (z. B. nach Änderungen an der Konfiguration)
 #   factory status     Läuft der Runner? Welche Jobs sind aktiv?
 #   factory logs       Log live ansehen (Strg+C beendet nur die Anzeige)
-#   factory stats      Auswertung der Läufe, Optionen wie factory-stats (--tage 7, --seit 2026-11-20)
+#   factory stats      Auswertung der Läufe (--tage 7, --seit 2026-11-20, --repo name, --json)
 #   factory improve    Verbesserungs-Lauf anstoßen (startet innerhalb einer Minute)
 #   factory update     Neue Version holen: git pull, Factory-Dateien installieren (sudo), Runner neu starten
 #   factory token      Claude-Login im Schlüsselbund speichern (Token aus "claude setup-token" oder API-Key)

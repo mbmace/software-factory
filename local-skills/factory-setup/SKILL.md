@@ -1,13 +1,13 @@
 ---
 name: factory-setup
-description: Prepare an AI Engineering Kit project (create-ai-eng-app) for the Software Factory. Writes .factory/setup.json from .ai-eng-kit and package.json and checks that the factory can build and test the project on Linux. Run once per project after the kit's /init, before the first /to-factory.
+description: Prepare an AI Engineering Kit project (create-ai-eng-app) for the Software Factory. Writes .factory/setup.json from .ai-eng-kit and package.json and checks that the factory can build and test the project on the factory Mac. Run once per project after the kit's /init, before the first /to-factory.
 user-invocable: true
 disable-model-invocation: true
 ---
 
 # Kit-Projekt für die Software Factory einrichten
 
-Die Factory baut auf einem Linux-Server in einem Container ohne Docker, ohne `.env.local` und ohne Zugriff auf Live-Systeme. Sie braucht `.factory/setup.json` mit Befehlen, die dort laufen. Dieser Skill leitet sie aus dem ab, was das Kit schon festgehalten hat. Schreibe alles in der Arbeitssprache des Projekts (steht in `CLAUDE.md` bzw. `AGENTS.md`).
+Die Factory baut auf deinem Mac unter einem eigenen Nutzer ohne Admin-Rechte, ohne Docker, ohne `.env.local` und ohne Zugriff auf Live-Systeme. Sie braucht `.factory/setup.json` mit Befehlen, die dort laufen. Dieser Skill leitet sie aus dem ab, was das Kit schon festgehalten hat. Schreibe alles in der Arbeitssprache des Projekts (steht in `CLAUDE.md` bzw. `AGENTS.md`).
 
 ## Schritte
 
@@ -23,12 +23,11 @@ Die Factory baut auf einem Linux-Server in einem Container ohne Docker, ohne `.e
    {
      "install": "npm ci",
      "dev": "npm run dev -- -p $PORT -H 0.0.0.0",
-     "preview": "npm run build && npm run start -- -p $PORT -H 0.0.0.0",
      "checks": { "lint": "npm run lint", "typecheck": "npm run typecheck", "test": "npm test", "structure": "npm run check:structure", "build": "npm run build" }
    }
    ```
    - `install` passend zum Paketmanager und zur Lockfile (`npm ci`, `pnpm install --frozen-lockfile`, `yarn install --immutable`, `bun install --frozen-lockfile`).
-   - `dev` und `preview` müssen auf `$PORT` und allen Schnittstellen (`0.0.0.0`) lauschen. Bei Next.js wie oben. Bei anderen Frameworks die passenden Optionen.
+   - `dev` muss auf `$PORT` lauschen. Bei Next.js wie oben. Bei anderen Frameworks die passenden Optionen.
    - `checks`: je ein Eintrag für `lint`, `typecheck`, `test`, `structure` und `build`, soweit das Script existiert. Fehlt `typecheck`, nimm `npx tsc --noEmit`. **Keine** E2E-Tests (`test:e2e`, `test:all`): Die übernimmt die Abnahme der Factory im Browser.
    - Bestehende `.factory/setup.json`: Unterschiede zeigen und fragen, bevor du etwas überschreibst.
 
@@ -38,22 +37,16 @@ Die Factory baut auf einem Linux-Server in einem Container ohne Docker, ohne `.e
 
 6. **Einmal lokal prüfen:** `install` und jeden Check aus `checks` nacheinander ausführen. Was rot ist, mit dem Nutzer beheben, bis alles grün ist. Erst dann weiter.
 
-7. **Andere Laufzeit als Node oder Python?** Dann zusätzlich `.factory/Dockerfile` vorschlagen, das auf dem Factory-Image aufbaut:
-   ```dockerfile
-   FROM software-factory-job:latest
-   USER root
-   RUN apt-get update && apt-get install -y --no-install-recommends <pakete> && rm -rf /var/lib/apt/lists/*
-   USER pwuser
-   ```
+7. **Werkzeuge, die auf dem Factory-Mac fehlen?** Alles außer Xcode, Node und den Homebrew-Werkzeugen muss der Nutzer einmal installieren (systemweit mit Homebrew oder im Home von `factory-agent`). Den genauen Befehl in `docs/stack.md` unter **Voraussetzungen** festhalten und dem Nutzer nennen.
 
 8. **Committen und pushen** (nach Rückfrage): `chore: Projekt für die Software Factory einrichten`.
 
 9. **Rückmeldung:** was eingerichtet ist und die nächsten Schritte:
-   - Auf dem Server: Repo anbinden (`./scripts/add-repo.sh <besitzer>/<repo>`) und in `/etc/software-factory/config.json` unter `"workflows"` den Eintrag `"<besitzer>/<repo>": "ai-eng-kit"` setzen.
+   - Im Factory-Ordner: Repo anbinden (`./scripts/add-repo.sh <besitzer>/<repo>`), in `~/.config/software-factory/config.json` unter `"workflows"` den Eintrag `"<besitzer>/<repo>": "ai-eng-kit"` setzen, dann `factory restart`.
    - Pro Feature: `/write-spec PROJ-X` → prüfen, pushen → `/to-factory PROJ-X`.
 
 ## Checkliste
-- [ ] `.factory/setup.json` mit `install`, `dev`, `preview` und mindestens einem Check
+- [ ] `.factory/setup.json` mit `install`, `dev` und mindestens einem Check
 - [ ] Alle Checks lokal grün
 - [ ] Hinweise zu Docker/Supabase und Geheimnissen gegeben, falls zutreffend
 - [ ] Committet und gepusht

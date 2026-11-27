@@ -23,8 +23,8 @@ Niemand liest diesen Chat mit. Dein Ergebnis ist ein Pull Request im Factory-Rep
 3. **Ändern.** Setze höchstens drei Verbesserungen um. Erlaubt sind nur Dateien unter `playbooks/` und `workflows/` (Skills, Templates, Stack-Packs). Kleine, gezielte Änderungen sind besser als Umbauten.
 4. **Pull Request** gegen den Standard-Branch des Factory-Repos, Titel `Verbesserung: <kurz>`. Inhalt:
    - **Datengrundlage:** Zeitraum, Anzahl Läufe, wichtigste Kennzahlen
-   - Pro Verbesserung: **Beobachtung** (mit Belegen) → **Änderung** (welche Datei, was genau) → **erwartete Wirkung** → **so messen wir es** (welche Kennzahl sich mit `factory-stats --seit <merge-datum>` verbessern sollte)
-   - Hinweis: „Nach dem Merge auf dem Server `factory-rollout` ausführen."
+   - Pro Verbesserung: **Beobachtung** (mit Belegen) → **Änderung** (welche Datei, was genau) → **erwartete Wirkung** → **so messen wir es** (welche Kennzahl sich mit `factory stats --seit <merge-datum>` verbessern sollte)
+   - Hinweis: „Nach dem Merge auf dem Factory-Mac `factory update` ausführen."
 5. **Nichts gefunden?** Kein PR. Lege stattdessen ein Issue im Factory-Repo an, Titel `Factory-Auswertung <datum>`, mit den Kennzahlen und der Begründung, warum gerade keine Änderung sinnvoll ist.
 
 ## Grenzen (nie verändern oder aufweichen)

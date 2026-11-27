@@ -23,5 +23,5 @@ Gilt, wenn `docs/stack.md` unter „Stack-Packs" `nextjs` nennt.
 - E2E mit Playwright unter `tests/`, falls eingerichtet.
 
 ## Befehle (Standard, siehe `.factory/setup.json`)
-- install `npm ci` · dev `npm run dev -- -p $PORT` · preview `npm run build && npm run start -- -p $PORT -H 0.0.0.0`
+- install `npm ci` · dev `npm run dev -- -p $PORT`
 - checks: `npm run lint`, `npx next typegen && npx tsc --noEmit`, `npm test`, `npm run build`

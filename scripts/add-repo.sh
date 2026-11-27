@@ -31,7 +31,7 @@ if [ -f "$CONF" ]; then
   echo "In $CONF eingetragen."
 fi
 
-# Factory-Repo für den Verbesserungs-Lauf: deine eigene Kopie (Fork), aus der dieser Server installiert wurde
+# Factory-Repo für den Verbesserungs-Lauf: deine eigene Kopie (Fork), aus der diese Factory installiert wurde
 if [ -f "$CONF" ] && jq -e '.factoryRepo == "AUTO"' "$CONF" >/dev/null 2>&1; then
   ORIGIN=$(git -C "$(dirname "$0")/.." remote get-url origin 2>/dev/null | sed -E 's#^(git@github\.com:|https://github\.com/)##; s#\.git$##')
   ME=$(gh api user --jq .login)
@@ -62,7 +62,7 @@ if [ -f "$CONF" ]; then
 fi
 
 # Neues Board: Runner neu starten, damit er die Spalten einrichtet
-if [ "$NEW_BOARD" = 1 ] && systemctl is-active --quiet software-factory 2>/dev/null; then
-  systemctl restart software-factory && echo "Runner neu gestartet, die Spalten erscheinen in wenigen Sekunden."
+if [ "$NEW_BOARD" = 1 ] && launchctl print "gui/$(id -u)/local.software-factory.runner" >/dev/null 2>&1; then
+  "$(dirname "$0")/factory" restart >/dev/null && echo "Runner neu gestartet, die Spalten erscheinen in wenigen Sekunden."
 fi
 echo "Fertig. Die Factory übernimmt Issues mit Label 'factory' in $REPO ab der nächsten Minute."

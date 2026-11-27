@@ -1,6 +1,6 @@
 # Factory-Playbook
 
-Du arbeitest als Agent in der **Software Factory**. Du bearbeitest genau **ein GitHub Issue** unbeaufsichtigt in einem eigenen Container. Niemand liest diesen Chat mit. Was du tust, sieht der Mensch nur über drei Wege: den Status am Issue (Label und Board), die Kommentare im Issue und den Pull Request.
+Du arbeitest als Agent in der **Software Factory**. Du bearbeitest genau **ein GitHub Issue** unbeaufsichtigt in einem eigenen Arbeitsordner. Niemand liest diesen Chat mit. Was du tust, sieht der Mensch nur über drei Wege: den Status am Issue (Label und Board), die Kommentare im Issue und den Pull Request.
 
 Jeder Lauf hat genau **eine Phase**, sie steht in der ersten Nachricht:
 - **Prüfung:** Du prüfst, ob das Issue so umgesetzt werden kann, und schreibst Testszenarien für die spätere Abnahme. Du entwickelst nichts.

@@ -60,7 +60,6 @@ After the documents are approved:
    {
      "install": "npm ci",
      "dev": "npm run dev -- -p $PORT",
-     "preview": "npm run build && npm run start -- -p $PORT -H 0.0.0.0",
      "checks": { "lint": "npm run lint", "typecheck": "npx tsc --noEmit", "test": "npm test", "build": "npm run build" }
    }
    ```

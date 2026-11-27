@@ -5,26 +5,26 @@ Das [AI Engineering Kit](https://www.npmjs.com/package/create-ai-eng-app) (`npx 
 | Wer | Was |
 |---|---|
 | Du, lokal | `/init`, `/write-spec`, `/to-factory` |
-| Factory, auf dem Server | Prüfung, `/architecture`, `/tasks`, `/build`, `/qa`, Pull Request, unabhängige Abnahme im Browser |
+| Factory, auf deinem Mac | Prüfung, `/architecture`, `/tasks`, `/build`, `/qa`, Pull Request, unabhängige Abnahme im Browser |
 | Du, lokal | PR mergen, `/deploy`, bei Bedarf `/e2e-tests`, `/security-check`, `/cleanup` |
 
 Die Factory nutzt die **Kit-Skills aus deinem Projekt** (`.claude/skills/`), keine eigene Kopie. Mit `npx create-ai-eng-app update` aktualisierst du also auch, womit die Factory baut. Was sie dabei anders macht als im Dialog mit dir (keine Freigabe-Schleifen, kein eigener Branch, nie live gehen), steht in [workflows/ai-eng-kit/playbook.md](../workflows/ai-eng-kit/playbook.md).
 
-## 1. Server
+## 1. Factory
 
-Factory-Stand mit dem Workflow `ai-eng-kit` auf den Server holen und das Image neu bauen:
+Neueste Version der Factory installieren:
 
 ```bash
-factory-rollout
+factory update
 ```
 
 Der Workflow wird **pro Repo** gewählt. Andere Repos behalten den allgemeinen `workflow` (z. B. `starter-kit` oder `pocock`):
 
 ```bash
-C=/etc/software-factory/config.json
+C=~/.config/software-factory/config.json
 cp $C $C.vorher
-jq '.workflows["DEIN-GITHUB-NAME/dein-repo"] = "ai-eng-kit" | .jobTimeoutMinutes = ([.jobTimeoutMinutes, 120] | max)' $C > /tmp/c && mv /tmp/c $C && chmod 600 $C
-systemctl restart software-factory
+jq '.workflows["DEIN-GITHUB-NAME/dein-repo"] = "ai-eng-kit" | .jobTimeoutMinutes = ([.jobTimeoutMinutes, 120] | max)' $C > $C.neu && mv $C.neu $C && chmod 600 $C
+factory restart
 ```
 
 Das Repo muss wie gewohnt angebunden sein (`./scripts/add-repo.sh DEIN-GITHUB-NAME/dein-repo`). `/architecture` bis `/qa` in einem Lauf brauchen Zeit, deshalb mindestens 120 Minuten Zeitlimit.
@@ -51,7 +51,7 @@ In Claude Code:
 
 1. `/verify-setup`, dann `/init` (Kit). Bei Supabase am besten die Strategie **Two projects** oder **Local** wählen. Die Factory selbst startet keine Datenbank: Tests mocken den Client, Migrationen entstehen als Datei.
 2. `/factory-setup`: schreibt `.factory/setup.json` aus `.ai-eng-kit`, prüft alle Checks lokal und pusht nach Rückfrage.
-3. GitHub-Repo anlegen bzw. pushen, auf dem Server anbinden (Abschnitt 1).
+3. GitHub-Repo anlegen bzw. pushen und anbinden (Abschnitt 1).
 
 ## 4. Pro Feature
 

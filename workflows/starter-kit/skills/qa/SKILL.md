@@ -16,7 +16,7 @@ If `docs/stack.md` does not exist, derive the stack from the repo (manifests, co
 1. Read `features/<folder>/spec.md` (all AK-x and EC-x), `design.md`, `docs/stack.md` (+ listed stack packs)
 2. `features/INDEX.md` → status `In Review`
 3. Recent changes for regression: `git log --oneline -10`, `git log --name-only -5 --format=""`
-4. Browser: Chromium is installed in the container. For Playwright tests use the repo's Playwright setup if it exists.
+4. Browser tests (web apps): use the repo's Playwright setup if it exists. Apps: test in the job's own simulator or emulator as described in the playbook.
 
 ## Workflow
 

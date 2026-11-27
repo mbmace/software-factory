@@ -2,19 +2,21 @@
 
 Mit diesem Umbau arbeitet deine Factory nach dem Entwicklungsworkflow von **Matt Pocock** und nutzt seine Skills aus [mattpocock/skills](https://github.com/mattpocock/skills) (MIT-Lizenz). Der bisherige Workflow bleibt erhalten, du schaltest per Konfiguration zwischen beiden um.
 
-> Das ist eine Integration von mir, Matt Pocock ist daran nicht beteiligt. Seine Skills entwickeln sich schnell weiter. Die Factory nutzt deshalb einen festen, getesteten Stand (siehe `image/Dockerfile`).
+> Das ist eine Integration von mir, Matt Pocock ist daran nicht beteiligt. Seine Skills entwickeln sich schnell weiter. Die Factory nutzt deshalb einen festen, getesteten Stand (`MATT_SKILLS_REF` in `scripts/install-mac.sh`).
 
 ## So läuft es danach
 
 - **Lokal mit dir:** `/grill-with-docs` (der Agent fragt dich aus, bis ihr dasselbe meint) und danach `/to-spec`. Die Spec landet als GitHub Issue und bekommt automatisch das Label `factory`. Das ist dein letzter Schritt.
-- **Auf dem Server, ohne dich:**
+- **In der Factory, ohne dich:**
   1. **Prüfung:** Ist die Spec vollständig, prüfbar und passt sie zum Stack? Bei Unklarheiten fragt die Factory im Issue nach.
   2. **`/to-tickets`:** zerlegt die Spec in Tickets (Sub-Issues mit Abhängigkeiten). Die Zerlegung entscheidet der Agent selbst und schreibt sie zur Info ins Issue.
   3. **`/implement-spec`:** setzt die Tickets mit Sub-Agents um, testgetrieben, mit `/code-review` am Ende, und öffnet einen Pull Request im Format von Matts Skill `pr`.
   4. **Abschluss:** Pflicht-Checks auf dem gepushten Stand, dann die **unabhängige Abnahme** durch einen zweiten Agent.
 - **Am Ende wieder du:** Pull Request prüfen, mergen, danach `/retro` (oder der Verbesserungs-Lauf der Factory).
 
-Voraussetzung: Deine Factory läuft bereits (siehe [hostinger-vps-setup.md](hostinger-vps-setup.md)), und auf deinem Rechner hast du Claude Code und die GitHub CLI (`gh`, ab Version 2.94).
+Voraussetzung: Deine Factory läuft bereits (siehe [mac-setup.md](mac-setup.md)), und du hast Claude Code und die GitHub CLI (`gh`, ab Version 2.94).
+
+> **In diesem Fork ist der Umbau schon enthalten.** Abschnitt 1 und 2 brauchst du nur für eine frische Kopie des Originals. Hier geht es direkt mit Abschnitt 3 weiter.
 
 ---
 
@@ -55,29 +57,19 @@ Bau diese Software Factory auf Matt Pococks Entwicklungsworkflow um, nach der An
 8. Gib mir zum Schluss die nächsten Schritte für den Server und mein Projekt aus Abschnitt 3 und 4 der Anleitung aus, mit meinem GitHub-Namen eingesetzt.
 ````
 
-## 3. Server umstellen
+## 3. Factory umstellen
 
-Auf dem Server (per SSH):
-
-```bash
-cd /opt/software-factory
-gh auth setup-git
-git remote set-url origin https://github.com/DEIN-GITHUB-NAME/software-factory.git
-factory-rollout
-```
-
-`factory-rollout` holt deinen Fork, baut das Job-Image mit Matts Skills neu und startet die Factory neu. Das dauert ein paar Minuten.
-
-Dann den Workflow umschalten. `/implement-spec` braucht etwas länger, deshalb gleich ein höheres Zeitlimit:
+Neue Version installieren (bei einem frisch umgebauten Fork) und den Workflow umschalten. `/implement-spec` braucht etwas länger, deshalb gleich ein höheres Zeitlimit:
 
 ```bash
-C=/etc/software-factory/config.json
+factory update
+C=~/.config/software-factory/config.json
 cp $C $C.vorher
-jq '.workflow = "pocock" | .jobTimeoutMinutes = 120' $C > /tmp/c && mv /tmp/c $C && chmod 600 $C
-systemctl restart software-factory
+jq '.workflow = "pocock" | .jobTimeoutMinutes = ([.jobTimeoutMinutes, 120] | max)' $C > $C.neu && mv $C.neu $C && chmod 600 $C
+factory restart
 ```
 
-Der Workflow gilt für alle angebundenen Repos.
+`factory update` installiert Matts Skills in dem festen Stand für den Agenten. Der Workflow gilt für alle angebundenen Repos, außer du legst ihn mit `workflows` pro Repo fest.
 
 ## 4. Projekt einrichten (einmal pro Projekt)
 
@@ -91,7 +83,7 @@ Auf deinem Rechner:
 
    Hast du sie schon anders installiert (z. B. mit `npx skills`), bleib dabei, sonst hast du jeden Skill doppelt.
 
-2. **Projekt wie gewohnt anlegen bzw. anbinden** (Schritt 8 der [Server-Anleitung](hostinger-vps-setup.md)): neues Projekt mit `new-project.sh` und `/init`, bestehendes mit `add-repo.sh` und `/init`. Die Factory braucht weiterhin `docs/stack.md` und `.factory/setup.json`.
+2. **Projekt wie gewohnt anlegen bzw. anbinden** (Schritt 5 der [Anleitung](mac-setup.md)): neues Projekt mit `new-project.sh` und `/init`, bestehendes mit `add-repo.sh` und `/init`. Die Factory braucht weiterhin `docs/stack.md` und `.factory/setup.json`.
 
 3. **Im Projekt `/setup-matt-pocock-skills` ausführen** und so antworten:
    - **Issue-Tracker:** GitHub
@@ -109,15 +101,16 @@ Im Projekt in Claude Code:
 1. `/grill-with-docs` und beschreib, was du entwickeln willst, mit dem Warum. Beantworte die Fragen, bis ihr euch einig seid. Dabei entstehen `GLOSSARY.md` und bei harten Entscheidungen ADRs unter `docs/adr/`. Commit und push.
 2. `/to-spec` in derselben Session (nicht vorher `/clear`, die Spec entsteht aus dem Gespräch). Die Spec landet als GitHub Issue mit dem Label `factory`.
 
-Ab da arbeitet die Factory. Den Stand siehst du auf dem Board und im Issue. Am Ende bekommst du einen Pull Request mit Vorschau und Abnahmebericht. Prüfen, mergen, dann `/retro`.
+Ab da arbeitet die Factory. Den Stand siehst du auf dem Board und im Issue. Am Ende bekommst du einen Pull Request mit Screenshots und Abnahmebericht. Prüfen, mergen, dann `/retro`.
 
 Bugs gehen auch ohne Spec: Issue mit Label `factory`, beschreiben, was falsch ist und was du stattdessen erwartest.
 
 ## Zurück zum bisherigen Workflow
 
 ```bash
-jq '.workflow = "starter-kit"' /etc/software-factory/config.json > /tmp/c && mv /tmp/c /etc/software-factory/config.json && chmod 600 /etc/software-factory/config.json
-systemctl restart software-factory
+C=~/.config/software-factory/config.json
+jq '.workflow = "starter-kit"' $C > $C.neu && mv $C.neu $C && chmod 600 $C
+factory restart
 ```
 
 Der Code des Umbaus bleibt drin, nur der Workflow wechselt.
@@ -128,4 +121,4 @@ Der Code des Umbaus bleibt drin, nur der Workflow wechselt.
 - **Die Zerlegung in Tickets fragt nicht nach.** In Matts Original segnest du sie im Chat ab. In der Factory entscheidet der Agent und schreibt die Zerlegung nur zur Info ins Issue.
 - **Tickets bekommen kein Factory-Label.** Sie werden zusammen mit ihrer Spec in einem Lauf umgesetzt und beim Merge des Pull Requests geschlossen.
 - **Limits:** Sub-Agents arbeiten parallel. Das geht schneller, verbraucht aber auch schneller deine Claude-Limits.
-- **Getestet:** Ubuntu 24.04 auf einem Hostinger KVM 2, Next.js-Projekt, Spec mit einem Ticket. Größere Specs mit vielen Tickets sind vorgesehen, aber noch wenig erprobt.
+- **Getestet:** ursprünglich auf einem Linux-Server mit einem Next.js-Projekt und einer Spec mit einem Ticket. Auf dem Mac und mit größeren Specs ist der Workflow noch wenig erprobt.

@@ -5,7 +5,7 @@ Basiert auf dem [AI Coding Starter Kit](https://github.com/AlexPEClub/ai-coding-
 ## Aufgabenteilung
 
 - **Du (lokal mit Claude Code):** Spec schreiben mit `/write-spec` (Interview), prüfen, auf den Standard-Branch pushen, mit `/to-factory` an die Factory übergeben. Die Spec ist die Basis für alles und wird von dir abgenommen.
-- **Factory (auf dem Server):** Architektur, Umsetzung, QA, Pull Request.
+- **Factory (auf deinem Mac):** Architektur, Umsetzung, QA, Pull Request.
 - **Du:** Pull Request prüfen und mergen.
 
 Die lokalen Skills liegen unter `local-skills/` im Factory-Repo. Kopiere sie in `.claude/skills/` deines Projekts.
@@ -51,6 +51,6 @@ Neu → In Prüfung → (Rückfrage | Abgelehnt) → Freigegeben → In Arbeit (
 
 Die Factory ist nicht an diesen Workflow gebunden. Ein Workflow ist ein Ordner unter `workflows/<name>/` mit
 - `workflow.md`: welcher Skill in welcher Stage läuft und wo Ergebnisse abgelegt werden
-- `skills/`: die Skills (werden im Job-Container als Nutzer-Skills installiert)
+- `skills/`: die Skills (werden für den Agenten als Nutzer-Skills installiert)
 
 Das Playbook (`playbooks/factory.md`) bleibt gleich: Stages melden, bei Unklarheit fragen, Checks, PR. Auswahl über `workflow` in der Factory-Config.

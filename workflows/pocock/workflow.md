@@ -1,11 +1,11 @@
 # Workflow: Matt Pocock
 
-Baut auf den Skills aus [mattpocock/skills](https://github.com/mattpocock/skills) von Matt Pocock auf (MIT-Lizenz). Die Skills sind im Job-Image installiert (fester Commit, siehe `image/Dockerfile`).
+Baut auf den Skills aus [mattpocock/skills](https://github.com/mattpocock/skills) von Matt Pocock auf (MIT-Lizenz). Die Skills installiert `scripts/install-mac.sh` für den Agenten (fester Commit, `MATT_SKILLS_REF`).
 
 ## Aufgabenteilung
 
 - **Du (lokal mit Claude Code):** einmal pro Repo `/setup-matt-pocock-skills` (GitHub als Tracker, das Label für `ready-for-agent` heißt `factory`). Pro Feature: `/grill-with-docs` → `/to-spec`. Die Spec landet als GitHub Issue und bekommt automatisch das Label `factory`. Damit übernimmt die Factory.
-- **Factory (auf dem Server, ohne dich):** Prüfung der Spec, `/to-tickets` (Tickets als Sub-Issues), `/implement-spec` (inkl. `/code-review`), Pull Request, unabhängige Abnahme.
+- **Factory (auf deinem Mac, ohne dich):** Prüfung der Spec, `/to-tickets` (Tickets als Sub-Issues), `/implement-spec` (inkl. `/code-review`), Pull Request, unabhängige Abnahme.
 - **Du:** Pull Request prüfen, mergen, danach `/retro` bzw. der Verbesserungs-Lauf der Factory.
 
 ## Ablage
