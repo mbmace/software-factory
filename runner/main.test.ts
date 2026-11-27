@@ -683,3 +683,102 @@ case "$*" in *"getprop sys.boot_completed"*) [ "$(grep -c '^emulator -avd' "${t.
   for (let i = 0; i < 20 && left; i++) { left = spawnSync("pgrep", ["-f", "nc -lk 127.0.0.1"]).status === 0; if (left) spawnSync("sleep", ["0.1"]); }
   assert.ok(!left, "keine Emulator-Attrappe läuft weiter");
 });
+
+// ---------- Betrieb auf dem Mac: run-runner.sh und factory (Attrappen für security, launchctl, bun) ----------
+
+const SCRIPTS = join(import.meta.dirname, "..", "scripts");
+/** Ordner mit Attrappen. Schlüsselbund: Datei keychain/<konto>. bun schreibt seine Umgebung und Argumente nach bun.out. */
+function macTools(keychain: Record<string, string> = {}) {
+  const d = tmp();
+  mkdirSync(join(d, "keychain"));
+  for (const [k, v] of Object.entries(keychain)) writeFileSync(join(d, "keychain", k), v);
+  const bin = (name: string, body: string) => writeFileSync(join(d, name), `#!/bin/bash\necho "${name} $*" >> "${d}/calls.log"\n${body}`, { mode: 0o755 });
+  bin("security", `
+if [ "$1" = -i ]; then read -r line; echo "$line" > "${d}/security-stdin"; a=$(sed -E 's/.* -a ([^ ]+) .*/\\1/' <<< "$line"); w=\${line##* -w }; printf '%s' "$w" > "${d}/keychain/$a"; exit 0; fi
+a=""; while [ $# -gt 0 ]; do [ "$1" = -a ] && a=$2; shift; done
+case "$(head -1 "${d}/calls.log" >/dev/null; tail -1 "${d}/calls.log")" in
+  *find-generic-password*) [ -f "${d}/keychain/$a" ] && cat "${d}/keychain/$a" && exit 0; exit 44 ;;
+  *delete-generic-password*) rm -f "${d}/keychain/$a"; exit 0 ;;
+esac`);
+  bin("bun", `{ echo "ARGS=$*"; env | grep -E '^(CLAUDE_CODE_OAUTH_TOKEN|ANTHROPIC_API_KEY)=' || true; } > "${d}/bun.out"`);
+  bin("caffeinate", `shift; exec "$@"`);
+  bin("launchctl", `[ "$1" = print ] && [ -f "${d}/loaded" ] && { echo "	pid = 4242"; exit 0; }; [ "$1" = print ] && exit 113
+[ "$1" = bootstrap ] && touch "${d}/loaded"; [ "$1" = bootout ] && rm -f "${d}/loaded"; exit 0`);
+  const home = tmp();
+  const env = { PATH: `${d}:/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin`, HOME: home, SF_SECURITY: join(d, "security"), SF_LAUNCHCTL: join(d, "launchctl"), SF_BUN: join(d, "bun") };
+  const calls = () => (existsSync(join(d, "calls.log")) ? readFileSync(join(d, "calls.log"), "utf8") : "");
+  return { d, home, env, calls };
+}
+
+test("run-runner.sh holt den Abo-Token aus dem Schlüsselbund und gibt ihn nur über die Umgebung weiter", () => {
+  const m = macTools({ "claude-code-oauth": "sk-ant-oat-TESTTOKEN" });
+  // HOME ohne .bun: bun kommt aus dem PATH der Attrappen
+  const r = spawnSync("/bin/bash", [join(SCRIPTS, "run-runner.sh")], { env: { ...m.env, PATH: `${m.d}:${m.env.PATH}` }, encoding: "utf8" });
+  assert.equal(r.status, 0, r.stderr);
+  const out = readFileSync(join(m.d, "bun.out"), "utf8");
+  assert.match(out, /^CLAUDE_CODE_OAUTH_TOKEN=sk-ant-oat-TESTTOKEN$/m);
+  assert.doesNotMatch(out, /ANTHROPIC_API_KEY/);
+  assert.match(out, /^ARGS=run .*runner\/main\.ts$/m);
+  assert.doesNotMatch(m.calls(), /TESTTOKEN/, "Token nie als Aufrufparameter");
+  assert.match(m.calls(), /^caffeinate -i /m);
+});
+
+test("run-runner.sh: ohne Abo-Token der API-Key, ohne beides startet der Runner trotzdem (meldet dann config:error)", () => {
+  const m = macTools({ "anthropic-api-key": "sk-ant-api-KEY" });
+  spawnSync("/bin/bash", [join(SCRIPTS, "run-runner.sh")], { env: { ...m.env, PATH: `${m.d}:${m.env.PATH}`, FACTORY_KEEP_AWAKE: "0" }, encoding: "utf8" });
+  assert.match(readFileSync(join(m.d, "bun.out"), "utf8"), /^ANTHROPIC_API_KEY=sk-ant-api-KEY$/m);
+  assert.doesNotMatch(m.calls(), /^caffeinate/m, "FACTORY_KEEP_AWAKE=0 schaltet caffeinate ab");
+
+  const none = macTools();
+  const r = spawnSync("/bin/bash", [join(SCRIPTS, "run-runner.sh")], { env: { ...none.env, PATH: `${none.d}:${none.env.PATH}` }, encoding: "utf8" });
+  assert.equal(r.status, 0);
+  assert.doesNotMatch(readFileSync(join(none.d, "bun.out"), "utf8"), /CLAUDE|ANTHROPIC/);
+});
+
+const factoryCli = (m: ReturnType<typeof macTools>, args: string[], input = "") =>
+  spawnSync("/bin/bash", [join(SCRIPTS, "factory"), ...args], { env: m.env, input, encoding: "utf8" });
+
+test("factory start schreibt den LaunchAgent und lädt ihn, stop entfernt ihn", () => {
+  const m = macTools();
+  const r = factoryCli(m, ["start"]);
+  assert.equal(r.status, 0, r.stderr);
+  const plist = readFileSync(join(m.home, "Library", "LaunchAgents", "local.software-factory.runner.plist"), "utf8");
+  assert.match(plist, /<string>\/bin\/bash<\/string><string>.*\/scripts\/run-runner\.sh<\/string>/);
+  assert.match(plist, /<key>KeepAlive<\/key><true\/>/);
+  assert.doesNotMatch(plist, /sk-ant|TOKEN/i, "keine Zugangsdaten im LaunchAgent");
+  assert.match(m.calls(), /launchctl bootstrap gui\/\d+ .*local\.software-factory\.runner\.plist/);
+  // Zweiter Start lädt nicht doppelt, sondern startet neu
+  factoryCli(m, ["start"]);
+  assert.match(m.calls(), /launchctl kickstart -k gui\/\d+\/local\.software-factory\.runner/);
+  assert.match(factoryCli(m, ["status"]).stdout, /Runner: läuft \(PID 4242\)/);
+  assert.equal(factoryCli(m, ["stop"]).status, 0);
+  assert.ok(!existsSync(join(m.home, "Library", "LaunchAgents", "local.software-factory.runner.plist")));
+  const stopped = factoryCli(m, ["status"]);
+  assert.match(stopped.stdout, /Runner: gestoppt/);
+  assert.equal(stopped.status, 0, "status ohne Log und ohne Jobs ist kein Fehler");
+});
+
+test("factory status listet aktive Jobs, improve legt die Anforderung an", () => {
+  const m = macTools();
+  const data = join(m.home, "Library", "Application Support", "software-factory");
+  mkdirSync(join(data, "active"), { recursive: true });
+  writeFileSync(join(data, "active", "a__b__7.json"), JSON.stringify({ repo: "a/b", issue: 7, phase: "build", startedAt: "2026-11-27T10:00:00Z" }));
+  assert.match(factoryCli(m, ["status"]).stdout, /Aktive Jobs: 1\n  a\/b#7  build  seit 2026-11-27T10:00:00Z/);
+  assert.equal(factoryCli(m, ["improve"]).status, 0);
+  assert.ok(existsSync(join(data, "improve-requested")));
+});
+
+test("factory token speichert über stdin, prüft die Eingabe und entfernt den anderen Login", () => {
+  const m = macTools({ "anthropic-api-key": "alter-key" });
+  const token = "sk-ant-oat01-" + "x".repeat(60);
+  const r = factoryCli(m, ["token"], `1\n${token}\n`);
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.equal(readFileSync(join(m.d, "keychain", "claude-code-oauth"), "utf8"), token);
+  assert.ok(!existsSync(join(m.d, "keychain", "anthropic-api-key")), "nur ein Login bleibt");
+  assert.doesNotMatch(m.calls(), /sk-ant-oat01/, "Token nie als Aufrufparameter");
+  // Zu kurz oder mit fremden Zeichen: nichts speichern
+  const m2 = macTools();
+  assert.equal(factoryCli(m2, ["token"], "1\nzu-kurz\n").status, 1);
+  assert.equal(factoryCli(m2, ["token"], `1\n${"a".repeat(50)}"; rm -rf ~\n`).status, 1);
+  assert.ok(!existsSync(join(m2.d, "keychain", "claude-code-oauth")));
+});

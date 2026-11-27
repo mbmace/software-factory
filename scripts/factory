@@ -1,0 +1,126 @@
+#!/bin/bash
+# factory: Bedienung der Software Factory auf dem Mac.
+#
+#   factory start      Runner als Dienst starten (startet danach bei jeder Anmeldung automatisch)
+#   factory stop       Runner beenden und nicht mehr automatisch starten. Laufende Jobs laufen zu Ende.
+#   factory restart    Runner neu starten (z. B. nach Änderungen an der Konfiguration)
+#   factory status     Läuft der Runner? Welche Jobs sind aktiv?
+#   factory logs       Log live ansehen (Strg+C beendet nur die Anzeige)
+#   factory stats      Auswertung der Läufe, Optionen wie factory-stats (--tage 7, --seit 2026-11-20)
+#   factory improve    Verbesserungs-Lauf anstoßen (startet innerhalb einer Minute)
+#   factory update     Neue Version holen: git pull, Factory-Dateien installieren (sudo), Runner neu starten
+#   factory token      Claude-Login im Schlüsselbund speichern (Token aus "claude setup-token" oder API-Key)
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)"
+LABEL="local.software-factory.runner"
+PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"
+LOGDIR="$HOME/Library/Logs/software-factory"
+LOG="$LOGDIR/runner.log"
+CONF="${FACTORY_CONFIG:-$HOME/.config/software-factory/config.json}"
+DOMAIN="gui/$(id -u)"
+LAUNCHCTL="${SF_LAUNCHCTL:-launchctl}"   # in Tests ersetzbar
+SECURITY="${SF_SECURITY:-security}"
+
+data_dir() {
+  local d=""
+  [ -f "$CONF" ] && d=$(jq -r '.dataDir // empty' "$CONF" 2>/dev/null || true)
+  echo "${d:-$HOME/Library/Application Support/software-factory}"
+}
+
+write_plist() {
+  mkdir -p "$(dirname "$PLIST")" "$LOGDIR"
+  cat > "$PLIST" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>$LABEL</string>
+  <key>ProgramArguments</key>
+  <array><string>/bin/bash</string><string>$ROOT/scripts/run-runner.sh</string></array>
+  <key>WorkingDirectory</key><string>$ROOT</string>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+  <key>ThrottleInterval</key><integer>30</integer>
+  <key>ProcessType</key><string>Background</string>
+  <key>StandardOutPath</key><string>$LOG</string>
+  <key>StandardErrorPath</key><string>$LOG</string>
+</dict>
+</plist>
+EOF
+}
+
+loaded() { "$LAUNCHCTL" print "$DOMAIN/$LABEL" >/dev/null 2>&1; }
+
+case "${1:-}" in
+  start)
+    write_plist   # immer neu schreiben: der Pfad zum Repo könnte sich geändert haben
+    if loaded; then "$LAUNCHCTL" kickstart -k "$DOMAIN/$LABEL"
+    else "$LAUNCHCTL" bootstrap "$DOMAIN" "$PLIST"; fi
+    echo "Runner läuft. Log: factory logs"
+    ;;
+  stop)
+    if loaded; then "$LAUNCHCTL" bootout "$DOMAIN/$LABEL" && echo "Runner beendet."; else echo "Runner läuft nicht."; fi
+    rm -f "$PLIST"
+    ;;
+  restart)
+    loaded || { echo "Runner läuft nicht. Starten mit: factory start"; exit 1; }
+    "$LAUNCHCTL" kickstart -k "$DOMAIN/$LABEL" && echo "Runner neu gestartet."
+    ;;
+  status)
+    if loaded; then
+      PID=$("$LAUNCHCTL" print "$DOMAIN/$LABEL" | awk '$1 == "pid" { print $3; exit }')
+      echo "Runner: läuft${PID:+ (PID $PID)}"
+    else echo "Runner: gestoppt (factory start)"; fi
+    ACTIVE="$(data_dir)/active"
+    N=$( { find "$ACTIVE" -name '*.json' 2>/dev/null || true; } | wc -l | tr -d ' ')
+    echo "Aktive Jobs: $N"
+    if [ "$N" -gt 0 ]; then
+      for f in "$ACTIVE"/*.json; do
+        jq -r '"  \(.repo)#\(.issue)  \(.phase // .kind)  seit \(.startedAt)"' "$f" 2>/dev/null || true
+      done
+    fi
+    if [ -f "$LOG" ]; then echo "Letzte Meldungen:"; tail -n 5 "$LOG" | sed 's/^/  /'; fi
+    ;;
+  logs)
+    [ -f "$LOG" ] || { echo "Noch kein Log unter $LOG. Läuft der Runner? (factory status)"; exit 1; }
+    tail -n 50 -f "$LOG"
+    ;;
+  stats)
+    shift
+    exec bun "$ROOT/scripts/factory-stats.ts" "$@"
+    ;;
+  improve)
+    D="$(data_dir)"; mkdir -p "$D"
+    touch "$D/improve-requested"
+    echo "Verbesserungs-Lauf angefordert. Fortschritt: factory logs"
+    ;;
+  update)
+    git -C "$ROOT" pull --ff-only
+    sudo "$ROOT/scripts/install-mac.sh"
+    if loaded; then "$LAUNCHCTL" kickstart -k "$DOMAIN/$LABEL"; fi
+    echo "Factory aktualisiert: $(git -C "$ROOT" log -1 --format=%s)"
+    ;;
+  token)
+    echo "Welcher Login?"
+    echo "  1) Claude-Abo: Token aus \"claude setup-token\" (beginnt mit sk-ant-oat)"
+    echo "  2) API-Key aus der Anthropic Console (Abrechnung nach Verbrauch)"
+    read -r -p "Auswahl [1]: " CHOICE
+    case "${CHOICE:-1}" in 1) ACCOUNT=claude-code-oauth; OTHER=anthropic-api-key ;; 2) ACCOUNT=anthropic-api-key; OTHER=claude-code-oauth ;; *) echo "Abbruch"; exit 1 ;; esac
+    read -r -s -p "Einfügen, dann Enter (die Eingabe bleibt unsichtbar): " SECRET; echo
+    SECRET=$(printf '%s' "$SECRET" | tr -d '[:space:]')
+    [ ${#SECRET} -ge 40 ] || { echo "Das ist zu kurz (${#SECRET} Zeichen). Nichts gespeichert."; exit 1; }
+    [[ "$SECRET" =~ ^[A-Za-z0-9_-]+$ ]] || { echo "Unerwartete Zeichen im Token. Nichts gespeichert."; exit 1; }
+    # Über stdin (security -i), nicht als Parameter: Parameter sieht jeder Nutzer des Macs kurz in "ps"
+    printf 'add-generic-password -U -s software-factory -a %s -l "Software Factory (%s)" -w %s\n' "$ACCOUNT" "$ACCOUNT" "$SECRET" \
+      | "$SECURITY" -i >/dev/null || { echo "Speichern im Schlüsselbund fehlgeschlagen."; exit 1; }
+    # Nur ein Login: der jeweils andere wird entfernt, damit klar ist, womit die Factory läuft
+    "$SECURITY" delete-generic-password -s software-factory -a "$OTHER" >/dev/null 2>&1 || true
+    unset SECRET
+    echo "Im Schlüsselbund gespeichert (${ACCOUNT}). Übernehmen mit: factory restart"
+    ;;
+  *)
+    sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'
+    [ -n "${1:-}" ] && exit 2 || exit 0
+    ;;
+esac
