@@ -30,7 +30,7 @@ disable-model-invocation: true
 
      <ein Satz, worum es geht, aus den User Stories>
 
-     **Akzeptanzkriterien (Kurzfassung):**
+     **Akzeptanzkriterien (Kurzfassung, IDs wie in der Spec, z. B. AK-1 oder AC-1):**
      - AK-1: …
      - AK-2: …
 

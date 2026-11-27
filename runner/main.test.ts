@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   buildPrompt, caddyConfig, humanCommentsSinceFactory, lastFactoryMarker, readJobFile, redact,
-  reworksSinceApproval, setFactoryLogin, writeJobFile, type Config,
+  reworksSinceApproval, setFactoryLogin, workflowFor, writeJobFile, type Config,
 } from "./main.ts";
 
 const tmp = () => mkdtempSync(join(tmpdir(), "sf-test-"));
@@ -98,6 +98,30 @@ test("Der Agent sieht Kommentare nicht berechtigter Personen nicht", () => {
 });
 
 // ---------- Vorschau ----------
+
+// ---------- Workflow pro Repo ----------
+
+test("Ohne Eintrag gilt der allgemeine Workflow", () => {
+  assert.equal(workflowFor(cfg(), "ich/app"), "starter-kit");
+  assert.equal(workflowFor(cfg({ workflows: {} }), "ich/app"), "starter-kit");
+  assert.equal(workflowFor(cfg({ workflows: { "ich/andere": "pocock" } }), "ich/app"), "starter-kit");
+});
+
+test("Eintrag pro Repo hat Vorrang, leerer Eintrag nicht", () => {
+  const c2 = cfg({ workflow: "pocock", workflows: { "ich/kit-app": "ai-eng-kit", "ich/leer": "" } });
+  assert.equal(workflowFor(c2, "ich/kit-app"), "ai-eng-kit");
+  assert.equal(workflowFor(c2, "ich/leer"), "pocock");
+});
+
+test("Der Auftrag nennt den Workflow des Repos", () => {
+  const c2 = cfg({ workflow: "pocock", workflows: { "ich/kit-app": "ai-eng-kit" } });
+  const kit = buildPrompt(c2, "ich/kit-app", issue([]), "build", "new");
+  assert.match(kit, /Workflow: ai-eng-kit \(Beschreibung: \/factory\/workflows\/ai-eng-kit\/workflow\.md\)/);
+  assert.match(kit, /Beginne mit `factory-report architecture/);
+  const poc = buildPrompt(c2, "ich/app", issue([]), "build", "new");
+  assert.match(poc, /Workflow: pocock/);
+  assert.match(poc, /Die Factory steuert die Schritte/);
+});
 
 test("Caddy: mit Domain HTTPS, ohne Domain nur HTTP", () => {
   const withDomain = caddyConfig(cfg({ preview: { host: "1.2.3.4", domain: "vorschau.example.com", password: "x" } }), [1], "HASH");
