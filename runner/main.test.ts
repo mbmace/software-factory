@@ -311,7 +311,7 @@ function sfjobEnv() {
   const home = tmp(), root = tmp();
   // Ersatz für entrypoint.sh: schreibt seine Umgebung weg; mit SLEEP läuft er samt Kindprozess lange
   writeFileSync(join(home, "entrypoint.sh"),
-    'env | grep -E "^(REPO|ISSUE|GH_TOKEN|FACTORY_WORK|FACTORY_SCENARIOS|EVIL)=" | sort > "$FACTORY_WORK/env.txt"\n' +
+    'env | grep -E "^(REPO|ISSUE|GH_TOKEN|FACTORY_WORK|FACTORY_SCENARIOS|NODE_PATH|EVIL)=" | sort > "$FACTORY_WORK/env.txt"\n' +
     'if [ "$REPO" = "sleep" ]; then sleep 300 & echo $! > "$FACTORY_WORK/child.pid"; wait; fi\nexit 7\n');
   const sf = (args: string[], input = "") =>
     spawnSync("/bin/bash", [SFJOB, ...args], { input, encoding: "utf8", env: { PATH: process.env.PATH, SF_HOME: home, SF_JOB_ROOT: root } });
@@ -356,6 +356,7 @@ test("sf-job startet im Hintergrund, übernimmt nur erlaubte Variablen und hält
   assert.match(env, /^GH_TOKEN=tok$/m);
   assert.match(env, new RegExp(`^FACTORY_WORK=${join(root, "j")}$`, "m"));
   assert.match(env, new RegExp(`^FACTORY_SCENARIOS=${join(root, "j")}/scenarios$`, "m"));
+  assert.match(env, /^NODE_PATH=.+\/\.factory-tools\/playwright\/node_modules$/m, "Playwright des Agenten auffindbar");
   assert.doesNotMatch(env, /EVIL/);
 });
 

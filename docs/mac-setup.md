@@ -34,7 +34,7 @@ Das Skript fragt an einigen Stellen nach deinem Mac-Passwort (sudo). Es erledigt
 
 1. Es prüft Xcode und Homebrew und installiert `gh`, `jq`, `git`, `node`, Java 17 und `bun`.
 2. Es legt den Nutzer `factory-agent` an, im Anmeldefenster ausgeblendet, und sperrt dein Home für andere Nutzer.
-3. Es installiert Claude Code und [Maestro](https://maestro.mobile.dev) (Abnahme von Apps im Simulator) für `factory-agent`.
+3. Es installiert Claude Code, [Maestro](https://maestro.mobile.dev) (Abnahme von Apps im Simulator) und Playwright mit Chromium (Abnahme und Screenshots von Web-Apps) für `factory-agent`.
 4. Es installiert die Factory-Dateien nach `/usr/local/share/software-factory` und das Startprogramm für Jobs (`scripts/install-mac.sh`).
 5. Es legt die Konfiguration unter `~/.config/software-factory/config.json` an und den Befehl `factory`.
 6. Es meldet dich bei GitHub an (`gh auth login -s project`). `project` gibt der Factory das Recht, dein Kanban-Board zu bearbeiten.
@@ -223,7 +223,7 @@ Grob gerechnet braucht ein Lauf mit iOS-Simulator 4–6 GB Arbeitsspeicher, eine
 | `config:error … Weder CLAUDE_CODE_OAUTH_TOKEN noch ANTHROPIC_API_KEY` | `factory token`, dann `factory restart` |
 | `board:error` im Log | `gh auth refresh -s project`, dann `factory restart` |
 | Status **Fehlgeschlagen** | Der Fehler steht als Kommentar im Issue. Ursache beheben, dann im Issue kommentieren |
-| Werkzeug fehlt dem Agenten (Maestro, Flutter, Android-SDK) | `./scripts/setup-mac.sh` erneut ausführen, für Flutter und Android mit `--mobile`. Das Skript zeigt, was fehlt |
+| Werkzeug fehlt dem Agenten (Maestro, Playwright, Flutter, Android-SDK) | `./scripts/setup-mac.sh` erneut ausführen, für Flutter und Android mit `--mobile`. Das Skript zeigt, was fehlt |
 | Simulator oder Emulator startet nicht | Job-Log im Issue ansehen. Ein neues Xcode braucht oft einmal `xcodebuild -runFirstLaunch`; Android-Images installiert `install-agent-mobile.sh` |
 | Claude-Limit erreicht | Die Läufe schlagen fehl, bis dein Limit zurückgesetzt ist. `maxParallel` senken oder auf API-Key umsteigen |
 | Neue Version der Factory holen | `factory update` |

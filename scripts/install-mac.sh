@@ -83,6 +83,8 @@ for t in claude gh jq git node maestro; do
 done
 ls /opt/homebrew/opt/openjdk*/libexec/openjdk.jdk/Contents/Home/bin/java >/dev/null 2>&1 || /usr/libexec/java_home >/dev/null 2>&1 \
   && ok "Java für Maestro vorhanden" || warn "Java fehlt (für Maestro): brew install openjdk@17"
+[ -f "$AGENT_HOME/.factory-tools/playwright/node_modules/playwright/package.json" ] \
+  && ok "$AGENT hat Playwright (Web-Apps)" || warn "Playwright für $AGENT fehlt (für Web-Apps): sudo ./scripts/install-agent-playwright.sh"
 [ -x "$AGENT_HOME/flutter/bin/flutter" ] && [ -x "$AGENT_HOME/Library/Android/sdk/emulator/emulator" ] \
   && ok "$AGENT hat Flutter und Android-SDK" || warn "Flutter/Android für $AGENT fehlen (nur für solche Projekte nötig): sudo ./scripts/install-agent-mobile.sh"
 sudo -u "$AGENT" -H xcodebuild -version >/dev/null 2>&1 && ok "$AGENT kann Xcode benutzen" || warn "$AGENT kann xcodebuild nicht ausführen (Xcode-Lizenz bestätigt? sudo xcodebuild -license accept)"

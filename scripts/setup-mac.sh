@@ -2,7 +2,7 @@
 # Richtet die Software Factory auf deinem Mac ein, in einem Durchgang. Mehrfach ausführen ist ok:
 # Erledigtes wird übersprungen. Läuft unter deinem Nutzer und fragt nach dem Passwort, wo sudo nötig ist.
 #
-#   ./scripts/setup-mac.sh              Grundausstattung (Web und iOS)
+#   ./scripts/setup-mac.sh              Grundausstattung (Web mit Playwright, iOS)
 #   ./scripts/setup-mac.sh --mobile     zusätzlich Flutter und Android-SDK für den Agenten (~10 GB)
 #
 # Danach: Repo anbinden (./scripts/add-repo.sh besitzer/repo) und "factory start".
@@ -58,6 +58,9 @@ as_agent 'test -x ~/.maestro/bin/maestro' || todo "Maestro für $AGENT fehlt: su
 
 say "Factory-Dateien installieren"
 sudo "$ROOT/scripts/install-mac.sh" | sed -n '/Prüfung:/,$p'
+
+say "Playwright mit Chromium für $AGENT (Web-Apps)"
+sudo "$ROOT/scripts/install-agent-playwright.sh" || todo "Playwright für $AGENT: sudo $ROOT/scripts/install-agent-playwright.sh"
 
 if [ "$MOBILE" = 1 ]; then
   say "Flutter und Android-SDK für $AGENT"
