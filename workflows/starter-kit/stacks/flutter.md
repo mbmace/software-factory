@@ -7,6 +7,7 @@ Gilt, wenn `docs/stack.md` unter „Stack-Packs" `flutter` nennt, und für jedes
 - `flutter` ist eine eigene Installation des Agenten (stabiler Kanal). Hält das Projekt eine Version fest (`.fvmrc`, `environment.flutter` in `pubspec.yaml`) und passt sie nicht, melde das als Rückfrage, statt Flutter umzustellen.
 - **Geräte:** iOS nur mit `factory-simulator create`, Android nur mit `factory-emulator create`. Flutter-Befehle immer mit `-d <udid|seriennummer>`, nie ohne Gerät und nie `-d all`.
 - `flutter run` blockiert und bleibt offen: für die Abnahme die App stattdessen bauen und installieren (`flutter build ios --simulator --debug` → `xcrun simctl install <udid> build/ios/iphonesimulator/Runner.app`; `flutter build apk --debug` → `adb -s <seriennummer> install -r build/app/outputs/flutter-apk/app-debug.apk`).
+- **Flavors:** Hat das Projekt Varianten (`productFlavors` in `android/app/build.gradle*`, Schemes in `ios/`, Hinweise im README), immer `--flavor <name>` angeben. Für Tests und Abnahme die Entwicklungs- bzw. Staging-Variante, nie die Produktiv-Variante: Abnahme-Abläufe würden sonst echte Daten schreiben. APK dann unter `build/app/outputs/flutter-apk/app-<flavor>-debug.apk`, die `appId` für Maestro mit `applicationIdSuffix` (z. B. `….staging`).
 - **Signing, Bundle-ID/applicationId, Entitlements, `Podfile`-Plattform und Gradle-Signing nie ändern.**
 - **Neue Pakete** (`flutter pub add`) nur, wenn Spec oder `docs/stack.md` sie vorsehen. Sonst Rückfrage. Bevorzugt Pakete von flutter.dev und dart.dev (verifizierte Publisher).
 - Generierter Code (`*.g.dart`, `*.freezed.dart`) mit `dart run build_runner build --delete-conflicting-outputs` neu erzeugen und mit committen, wenn das Projekt ihn eincheckt.
@@ -52,4 +53,4 @@ Gilt, wenn `docs/stack.md` unter „Stack-Packs" `flutter` nennt, und für jedes
   }
 }
 ```
-- Die Builds nur aufnehmen, wenn das Projekt die Plattform hat (`android/`, `ios/`). Mit Code-Generierung vor `analyze` zusätzlich `"codegen": "dart run build_runner build --delete-conflicting-outputs && git diff --exit-code"`.
+- Die Builds nur aufnehmen, wenn das Projekt die Plattform hat (`android/`, `ios/`). Mit Flavors `--flavor <staging-variante>` an beide Builds anhängen. Mit Code-Generierung vor `analyze` zusätzlich `"codegen": "dart run build_runner build --delete-conflicting-outputs && git diff --exit-code"`.

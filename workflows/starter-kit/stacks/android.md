@@ -8,6 +8,7 @@ Bei Kotlin Multiplatform (Compose Multiplatform, gemeinsamer Code für iOS und A
 - Immer den Gradle-Wrapper (`./gradlew`), nie ein global installiertes Gradle. Das Android-SDK liegt unter `$ANDROID_HOME`. `local.properties` nie committen.
 - **Geräte:** nur der eigene Emulator (`factory-emulator create`), mit `adb -s <seriennummer>`. Nie `adb` ohne `-s`, nie fremde Geräte.
 - Gradle läuft ohne Daemon (Einstellung des Agenten), damit nach dem Job keine Prozesse Speicher belegen. Das nicht im Projekt ändern.
+- **Build-Varianten:** Mit `productFlavors` die Tasks der Entwicklungs- bzw. Staging-Variante nutzen (`assembleStagingDebug`, `testStagingDebugUnitTest`), nie die Produktiv-Variante für Abnahme-Abläufe, die Daten schreiben. `appId` für Maestro inklusive `applicationIdSuffix`.
 - **Signing, `applicationId`, `namespace`, Keystores und `minSdk`/`targetSdk` nie ändern**, außer die Spec verlangt es. Für die Abnahme reicht der Debug-Build.
 - **Neue Abhängigkeiten** nur über den Versionskatalog (`gradle/libs.versions.toml`) und nur, wenn Spec oder `docs/stack.md` sie vorsehen. Sonst Rückfrage.
 - **Abnahme-freundlich bauen:** Bedienelemente, die Szenarien antippen, bekommen `Modifier.testTag("login-button")`, und im Wurzel-Composable einmal `Modifier.semantics { testTagsAsResourceId = true }`. Maestro findet sie dann über `id:`.
