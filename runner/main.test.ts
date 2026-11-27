@@ -523,7 +523,7 @@ test("factory-flow führt Maestro auf dem Job-Simulator aus und fasst das Ergebn
   assert.match(r.stdout, /1 Screenshots/);
   const out = join(t.work, "flow-results", "abnahme");
   assert.ok(existsSync(join(out, "start.png")), "Screenshots landen im Ergebnisordner");
-  assert.match(t.calls(), new RegExp(`maestro --device U1 test ${join(t.work, "flows")} --format junit --output ${out}/report.xml \\| cwd=${out}`));
+  assert.match(t.calls(), new RegExp(`maestro --device U1 test ${join(t.work, "flows")} --format junit --output ${out}/report.xml --test-output-dir ${out} --debug-output ${out}/debug \\| cwd=${out}`));
 });
 
 test("factory-flow: alle bestanden heißt Exit 0", () => {

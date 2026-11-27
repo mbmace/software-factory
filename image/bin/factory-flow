@@ -26,9 +26,10 @@ command -v maestro >/dev/null || { echo "Maestro ist nicht installiert (siehe sc
 OUT="$FACTORY_WORK/flow-results/$NAME"
 rm -rf "$OUT"; mkdir -p "$OUT"
 export MAESTRO_CLI_NO_ANALYTICS=1 MAESTRO_CLI_ANALYSIS_NOTIFICATION_DISABLED=true MAESTRO_DISABLE_UPDATE_CHECK=true
-# takeScreenshot schreibt relativ zum aktuellen Ordner: im Ergebnisordner starten
+# Screenshots (takeScreenshot und die automatischen bei Fehlern) landen sonst unter ~/.maestro/tests/<zeit>/
 cd "$OUT"
-maestro --device "$UDID" test "$FLOWS" --format junit --output "$OUT/report.xml" > "$OUT/maestro.log" 2>&1
+maestro --device "$UDID" test "$FLOWS" --format junit --output "$OUT/report.xml" \
+  --test-output-dir "$OUT" --debug-output "$OUT/debug" > "$OUT/maestro.log" 2>&1
 CODE=$?
 
 # Zusammenfassung aus dem JUnit-Bericht (ein testcase pro Ablauf)
@@ -47,6 +48,7 @@ else
   tail -n 30 "$OUT/maestro.log"
 fi
 SHOTS=$(find "$OUT" -name '*.png' | wc -l | tr -d ' ')
+[ "$SHOTS" -gt 0 ] && find "$OUT" -name '*.png' | sed "s|^$OUT/|  |"
 echo "Ergebnisse: $OUT (Bericht report.xml, Protokoll maestro.log, $SHOTS Screenshots)"
 [ $CODE -eq 0 ] && echo "Alle Abläufe bestanden." || echo "Mindestens ein Ablauf ist fehlgeschlagen (Exit $CODE)."
 exit $CODE
