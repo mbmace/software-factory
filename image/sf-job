@@ -16,6 +16,8 @@ set -euo pipefail
 FACTORY_HOME="${SF_HOME:-/usr/local/share/software-factory}"
 # macOS-sudo behält HOME des Aufrufers: das echte Home aus der Benutzerdatenbank nehmen
 HOME=$(eval echo "~$(id -un)"); export HOME
+# Der Aufrufer steht meist in seinem eigenen (gesperrten) Home: von dort aus scheitern Werkzeuge an getcwd
+cd "$HOME" 2>/dev/null || cd /
 ROOT="${SF_JOB_ROOT:-$HOME/jobs}"
 # Claude Code und Maestro liegen im eigenen Home von factory-agent, alles andere systemweit (Homebrew, Xcode)
 export PATH="$FACTORY_HOME/bin:$HOME/.local/bin:$HOME/.maestro/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"

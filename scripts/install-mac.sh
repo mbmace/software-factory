@@ -75,8 +75,8 @@ for t in claude gh jq git node maestro; do
   if sudo -u "$AGENT" -H env PATH="$AGENT_PATH" sh -c "command -v $t" >/dev/null 2>&1; then ok "$AGENT findet $t"
   else
     case "$t" in
-      claude) warn "$AGENT hat kein Claude Code: sudo -u $AGENT -H bash -c 'curl -fsSL https://claude.ai/install.sh | bash'" ;;
-      maestro) warn "$AGENT hat kein Maestro (für die Abnahme von Apps): sudo -u $AGENT -H bash -c 'curl -fsSL https://get.maestro.mobile.dev | bash'" ;;
+      claude) warn "$AGENT hat kein Claude Code: sudo -u $AGENT -H bash -c 'cd ~ && curl -fsSL https://claude.ai/install.sh | bash'" ;;
+      maestro) warn "$AGENT hat kein Maestro (für die Abnahme von Apps): sudo -u $AGENT -H bash -c 'cd ~ && curl -fsSL https://get.maestro.mobile.dev | bash'" ;;
       *) warn "$AGENT findet $t nicht: brew install $t" ;;
     esac
   fi
