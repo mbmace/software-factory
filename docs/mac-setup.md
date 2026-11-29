@@ -72,8 +72,8 @@ Mehr dazu: [Authentication](https://code.claude.com/docs/en/authentication) und 
 
 Danach hast du in jedem Projekt diese Befehle in Claude Code (eine laufende Claude-Code-Sitzung vorher neu starten):
 
-- `/init`: richtet ein Projekt ein (Produktbeschreibung, Stack, Design, Feature-Liste)
-- `/write-spec`: erarbeitet mit dir im Interview die Spezifikation für ein Feature
+- `/factory-init`: richtet ein Projekt ein (Produktbeschreibung, Stack, Design, Feature-Liste)
+- `/factory-write-spec`: erarbeitet mit dir im Interview die Spezifikation für ein Feature
 - `/to-factory`: übergibt eine fertige Spec als GitHub Issue an die Factory
 
 Die Skills sind Verknüpfungen auf den Factory-Ordner. Updates holst du dir mit `factory update`. Hast du den Ordner doch verschoben, führ `./scripts/install-local-skills.sh` am neuen Ort noch einmal aus.
@@ -95,7 +95,7 @@ Das Skript legt auf GitHub ein privates Repo aus der Vorlage an (mit `--public` 
 Dann im neuen Projektordner:
 
 1. Leg eine kurze Projektbeschreibung als `docs/briefing.md` ab: Was soll entstehen, für wen, was ist wichtig?
-2. Starte Claude Code und führe `/init` aus. Claude stellt dir Fragen und legt daraus Produktbeschreibung, Stack, Design-Vorgaben und die Feature-Liste an, inklusive `.factory/setup.json` mit den Befehlen für Installation und Prüfungen.
+2. Starte Claude Code und führe `/factory-init` aus. Claude stellt dir Fragen und legt daraus Produktbeschreibung, Stack, Design-Vorgaben und die Feature-Liste an, inklusive `.factory/setup.json` mit den Befehlen für Installation und Prüfungen.
 3. Prüf das Ergebnis und push es.
 
 ### Bestehendes Repo
@@ -104,7 +104,7 @@ Dann im neuen Projektordner:
 ~/Projekte/software-factory/scripts/add-repo.sh dein-github-name/dein-repo
 ```
 
-Führ danach im Projekt ebenfalls `/init` aus, damit die Factory Stack und Prüfbefehle kennt. Für iOS-, Flutter- und Android-Projekte trägt `/init` das passende Stack-Pack in `docs/stack.md` ein.
+Führ danach im Projekt ebenfalls `/factory-init` aus, damit die Factory Stack und Prüfbefehle kennt. Für iOS-, Flutter- und Android-Projekte trägt `/factory-init` das passende Stack-Pack in `docs/stack.md` ein.
 
 Alle Repos landen auf demselben Board.
 
@@ -133,7 +133,7 @@ Alle Befehle zeigt `factory` ohne Argument:
 
 ## 7. Die erste Aufgabe übergeben
 
-1. In Claude Code: `/write-spec`. Claude arbeitet die Spec im Interview mit dir aus und legt sie unter `features/PROJ-1-name/spec.md` ab.
+1. In Claude Code: `/factory-write-spec`. Claude arbeitet die Spec im Interview mit dir aus und legt sie unter `features/PROJ-1-name/spec.md` ab.
 2. Lies die Spec durch. **Die Spec ist der Vertrag:** Die Factory entwickelt genau das, was drinsteht, und ändert sie nie.
 3. Commit und push.
 4. `/to-factory`. Das legt ein GitHub Issue mit dem Label `factory` an, das auf die Spec zeigt.

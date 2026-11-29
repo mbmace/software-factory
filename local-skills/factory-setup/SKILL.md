@@ -14,7 +14,7 @@ Die Factory baut auf deinem Mac unter einem eigenen Nutzer ohne Admin-Rechte, oh
 1. **Kit vorhanden?** `.ai-eng-kit` und `.claude/skills/{architecture,tasks,build,qa}/SKILL.md` müssen existieren. Sonst abbrechen: „Erst das Kit einrichten: `npx create-ai-eng-app add` (bzw. ein neues Projekt mit `npx create-ai-eng-app`), dann `/verify-setup` und `/init`."
    Ist `.ai-eng-kit` → `platform` nicht `web`: deutlich sagen, dass die Abnahme der Factory im Browser testet und dieses Projekt dort nur eingeschränkt geprüft werden kann. Fragen, ob du trotzdem weitermachen sollst.
 
-2. **Persönliche Skills prüfen.** Liegen `~/.claude/skills/init` oder `~/.claude/skills/write-spec` vor (z. B. aus `install-local-skills.sh` ohne `--kit`), verdecken sie `/init` und `/write-spec` des Kits, denn persönliche Skills haben Vorrang vor Projekt-Skills. Dann den Hinweis geben: im Factory-Repo `./scripts/install-local-skills.sh --kit` ausführen. Nichts selbst löschen.
+2. **Persönliche Skills prüfen.** Liegen `~/.claude/skills/init` oder `~/.claude/skills/write-spec` vor (alte Namen der Factory-Skills, heute `factory-init` und `factory-write-spec`), verdecken sie `/init` und `/write-spec` des Kits, denn persönliche Skills haben Vorrang vor Projekt-Skills. Dann den Hinweis geben: im Factory-Repo `./scripts/install-local-skills.sh` (mit oder ohne `--kit`) erneut ausführen. Nichts selbst löschen.
 
 3. **Befehle lesen:** `.ai-eng-kit` → `commands` und `stack.packageManager`, dazu `package.json` → `scripts` und die Lockfile. Nur Befehle übernehmen, deren Script es wirklich gibt.
 

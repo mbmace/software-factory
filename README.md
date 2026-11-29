@@ -10,7 +10,7 @@ Eine Software Factory mit Claude Code, die auf deinem Mac läuft und Web-, iOS-,
 
 **Du entscheidest, was gebaut wird. Die Factory baut es.**
 
-1. Du schreibst lokal mit Claude Code die Spec (`/write-spec`), prüfst sie und pushst sie.
+1. Du schreibst lokal mit Claude Code die Spec (`/factory-write-spec`), prüfst sie und pushst sie.
 2. Du übergibst sie mit `/to-factory` an die Factory. Das legt ein GitHub Issue mit Label `factory` an, das auf die Spec zeigt.
 3. Ein Agent auf deinem Mac prüft die Spec und schreibt Testszenarien. Ein zweiter Agent entwickelt: Architektur, Umsetzung, Tests, Pull Request mit Belegen (Checks, Screenshots, getroffene Annahmen). Ein dritter, unabhängiger Agent nimmt das Ergebnis mit den Testszenarien ab, die der Entwickler nie gesehen hat. Ist etwas unklar, fragt die Factory im Issue nach und macht weiter, sobald du antwortest.
 4. Du prüfst den Pull Request und mergst. **Gemergt wird immer von dir.**
@@ -48,7 +48,7 @@ Eigener Job pro Issue (Nutzer factory-agent, eigener Ordner, eigene Simulatoren)
 - **Playbook** (`playbooks/factory.md`): die festen Regeln für jeden Lauf. Stages melden, bei Unklarheit fragen statt raten, Pflicht-Checks, nie selbst mergen.
 - **Workflow** (`workflows/starter-kit/`): wie entwickelt wird. Standard ist der Workflow aus dem [AI Coding Starter Kit](https://github.com/AlexPEClub/ai-coding-starter-kit): `architecture → build → qa` auf Basis deiner Spec, mit getrennten Dateien pro Feature (`spec.md`, `design.md`, `qa-report.md`). Austauschbar, siehe [workflow.md](workflows/starter-kit/workflow.md).
 - **Stack-Packs** (`workflows/starter-kit/stacks/`): Regeln für einen bestimmten Stack (z. B. `nextjs`, `supabase`, `ios`, `flutter`, `android`). Welche gelten, steht in `docs/stack.md` des Projekts. Die Factory ist stack-unabhängig.
-- **Lokale Skills** (`local-skills/`): `init` (Projekt aufsetzen inkl. Stack), `write-spec` (Spec im Interview erarbeiten), `to-factory` (an die Factory übergeben). Einmal pro Rechner installieren: `./scripts/install-local-skills.sh`. Für Projekte mit dem AI Engineering Kit stattdessen `./scripts/install-local-skills.sh --kit` (`to-factory` und `factory-setup`).
+- **Lokale Skills** (`local-skills/`): `factory-init` (Projekt aufsetzen inkl. Stack), `factory-write-spec` (Spec im Interview erarbeiten), `to-factory` (an die Factory übergeben). Einmal pro Rechner installieren: `./scripts/install-local-skills.sh`. Für Projekte mit dem AI Engineering Kit stattdessen `./scripts/install-local-skills.sh --kit` (`to-factory` und `factory-setup`).
 - **Projekt-Vorlage**: [factory-template](https://github.com/AlexPEClub/factory-template), stack-unabhängig. Neues Projekt: `./scripts/new-project.sh mein-projekt`.
 
 ## Voraussetzungen
@@ -71,7 +71,7 @@ cd ~/Projekte/software-factory
 Danach:
 1. **Projekt anlegen:** `./scripts/new-project.sh mein-projekt` legt das Repo aus der Vorlage an und bindet es samt Labels und Kanban-Board an. Ein bestehendes Repo bindest du mit `./scripts/add-repo.sh dein-name/dein-repo` an.
 2. **Factory starten:** `factory start`. Sie startet danach bei jeder Anmeldung von selbst. `factory status` und `factory logs` zeigen, was sie tut.
-3. Im Projekt: Briefing in `docs/briefing.md` → `/init` → pro Feature `/write-spec` → `/to-factory`
+3. Im Projekt: Briefing in `docs/briefing.md` → `/factory-init` → pro Feature `/factory-write-spec` → `/to-factory`
 
 Die ausführliche Anleitung: [docs/mac-setup.md](docs/mac-setup.md).
 
@@ -103,7 +103,7 @@ Die Factory liest `.factory/setup.json` im Ziel-Repo:
 }
 ```
 
-`/init` legt sie passend zum Stack an. Für iOS, Flutter und Android bringen die Stack-Packs fertige Vorlagen mit, z. B. mit `$FACTORY_DESTINATION` für den Simulator des Jobs. Braucht dein Stack Werkzeuge, die auf dem Mac fehlen, nennt `/init` den Befehl zum Installieren.
+`/factory-init` legt sie passend zum Stack an. Für iOS, Flutter und Android bringen die Stack-Packs fertige Vorlagen mit, z. B. mit `$FACTORY_DESTINATION` für den Simulator des Jobs. Braucht dein Stack Werkzeuge, die auf dem Mac fehlen, nennt `/factory-init` den Befehl zum Installieren.
 
 ## Claude-Abo: was ist erlaubt?
 

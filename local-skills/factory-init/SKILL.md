@@ -1,5 +1,5 @@
 ---
-name: init
+name: factory-init
 description: Initialize a new Software Factory project. Reads docs/briefing.md, interviews the user, writes PRD, stack decision, design system and feature map, then scaffolds the chosen stack and fills .factory/setup.json. Run once at the very start.
 argument-hint: "optional: what you want to build"
 user-invocable: true
@@ -20,7 +20,7 @@ Interview the user until you reach a **complete shared understanding**:
 
 ## Before Starting
 1. Read `docs/briefing.md`. If it contains a real briefing, note what it already answers and ask **only the gaps**. Do not re-ask what the briefing says.
-2. Read `docs/PRD.md`, `docs/stack.md`, `features/INDEX.md`. If the PRD is already filled in (not the template): "Dieses Projekt ist schon initialisiert. Nutze `/write-spec` für das nächste Feature." → Stop.
+2. Read `docs/PRD.md`, `docs/stack.md`, `features/INDEX.md`. If the PRD is already filled in (not the template): "Dieses Projekt ist schon initialisiert. Nutze `/factory-write-spec` für das nächste Feature." → Stop.
 3. Write everything in the language of the briefing / the user (German by default).
 
 ## Interview Phase
@@ -78,7 +78,7 @@ After the documents are approved:
 - [ ] Backend checklist given to the user if there is a backend
 
 ## Handoff
-> "Projekt steht. Nächster Schritt: `/write-spec PROJ-1` für **[erstes Feature]**. Danach `/to-factory PROJ-1`."
+> "Projekt steht. Nächster Schritt: `/factory-write-spec PROJ-1` für **[erstes Feature]**. Danach `/to-factory PROJ-1`."
 
 ## Git Commit
 ```

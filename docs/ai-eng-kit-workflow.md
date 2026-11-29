@@ -37,7 +37,7 @@ Im Factory-Repo:
 ./scripts/install-local-skills.sh --kit
 ```
 
-Das installiert nur `/to-factory` und `/factory-setup`. `/init` und `/write-spec` der Factory werden dabei entfernt, falls vorhanden: Persönliche Skills haben Vorrang vor Projekt-Skills und würden sonst die gleichnamigen Skills des Kits verdecken. Für Projekte mit dem Workflow `starter-kit` brauchst du sie nicht mehr. Willst du beide Welten nebeneinander, kopiere `init` und `write-spec` stattdessen in `.claude/skills/` der Starter-Kit-Projekte.
+Das installiert nur `/to-factory` und `/factory-setup`. Die Factory-Versionen heißen `/factory-init` und `/factory-write-spec` und verdecken `/init` und `/write-spec` des Kits nicht. Beide Welten können also nebeneinander installiert sein (ohne `--kit` für Projekte mit dem Workflow `starter-kit`). Alte Verknüpfungen `~/.claude/skills/init` und `~/.claude/skills/write-spec` aus früheren Versionen räumt das Skript in beiden Varianten weg.
 
 ## 3. Projekt (einmal pro Projekt)
 
