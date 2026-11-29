@@ -664,6 +664,16 @@ async function tickRepo(cfg: Config, repo: string, jobs: Job[], slots: { free: n
   }
 }
 
+/** Geräte beendeter Jobs abräumen (sf-job sweep). Fehler nur protokollieren, die nächste Runde versucht es erneut. */
+export async function sweepDevices(cfg: Config) {
+  try {
+    const out = (await sfJob(cfg, ["sweep"])).trim();
+    if (out) log("cleanup:swept", { removed: out.split("\n") });
+  } catch (e) {
+    log("cleanup:error", { error: String(e) });
+  }
+}
+
 async function tick(cfg: Config) {
   let jobs = listJobs(cfg);
 
@@ -674,7 +684,7 @@ async function tick(cfg: Config) {
       const minutes = (Date.now() - Date.parse(c.startedAt)) / 60000;
       if (minutes > cfg.jobTimeoutMinutes) {
         log("job:timeout", { repo: c.repo, issue: c.issue, minutes: Math.round(minutes) });
-        await sfJob(cfg, ["kill", c.id]).catch(() => {});
+        await sfJob(cfg, ["kill", c.id]).catch((e) => log("job:kill-error", { job: c.id, error: String(e) }));
         await finish(cfg, { ...c, running: false, exitCode: 137, finishedAt: new Date().toISOString() },
           `Zeitlimit von ${cfg.jobTimeoutMinutes} Minuten überschritten.`);
       }
@@ -682,6 +692,10 @@ async function tick(cfg: Config) {
       log("finish:error", { repo: c.repo, issue: c.issue, error: String(e) });
     }
   }
+  // 2. Sicherheitsnetz: Simulatoren und Emulatoren beendeter Jobs abräumen. Ein Abbruch kann unterbrochen werden
+  //    (zugeklappter Mac wacht nur Sekunden auf, Neustart, Absturz); jede Runde holt das nach.
+  await sweepDevices(cfg);
+
   jobs = listJobs(cfg).filter((c) => c.running);
   const improving = await improveRunning(cfg);
   const slots = { free: cfg.maxParallel - jobs.length - (improving ? 1 : 0) };

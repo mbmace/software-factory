@@ -260,6 +260,15 @@ test("sf-job wird nur als factory-agent ohne Passwortabfrage aufgerufen", async 
   assert.ok(r);
 });
 
+test("Der Runner räumt in jeder Runde mit sf-job sweep auf, aus / heraus", async () => {
+  const { sweepDevices } = await import("./main.ts");
+  calls.length = 0;
+  await sweepDevices(cfg());
+  const call = calls.find((x) => x.cmd[0] === "sudo")!;
+  assert.deepEqual(call.cmd, ["sudo", "-n", "-H", "-u", "factory-agent", "/x/sf-job", "sweep"]);
+  assert.equal(call.cwd, "/");
+});
+
 // ---------- Job-Zustand und Umgebung ----------
 
 test("Job-Zustand: läuft, beendet, verschwunden", () => {
@@ -490,6 +499,51 @@ test("sf-job kill löscht die Simulatoren des Jobs, fremde nicht", () => {
   assert.equal(r.status, 0, r.stderr);
   assert.match(t.calls(), /simctl delete U1/);
   assert.doesNotMatch(t.calls(), /delete U2/);
+});
+
+test("sf-job sweep räumt Simulatoren und Emulatoren beendeter Jobs ab, laufende Jobs und Vorlagen nicht", () => {
+  const t = fakeTools([
+    { name: "sf-a__b__1-1", udid: "TOT" },          // Job abgebrochen, ohne Ergebnis (wie nach Ruhezustand)
+    { name: "sf-a__b__2-1", udid: "FERTIG" },       // Job fertig (exit.json), PID längst neu vergeben
+    { name: "sf-Good-Times-App__3-2", udid: "WEG" }, // Job-Ordner gibt es nicht mehr; Bindestriche im Namen
+    { name: "sf-a__b__4-1", udid: "LAEUFT" },       // Job läuft noch
+    { name: "sf-template-iPhone-17-26.5", udid: "VORLAGE" },
+    { name: "iPhone 17", udid: "FREMD" },
+  ]);
+  const root = tmp(), home = tmp();
+  const job = (id: string, files: Record<string, string>) => {
+    mkdirSync(join(root, id));
+    for (const [f, c] of Object.entries(files)) writeFileSync(join(root, id, f), c);
+  };
+  job("a__b__1", { "job.json": JSON.stringify({ pid: 999999 }), "emulators.txt": "emulator-5600 999998 sf-a__b__1-1\n" });
+  job("a__b__2", { "job.json": JSON.stringify({ pid: process.pid }), "exit.json": '{"exitCode":0}' });
+  job("a__b__4", { "job.json": JSON.stringify({ pid: process.pid }), "emulators.txt": "emulator-5602 1 sf-a__b__4-1\n" });
+  // factory-emulator als Attrappe: hält fest, für welchen Job er aufräumt
+  mkdirSync(join(home, "bin"));
+  writeFileSync(join(home, "bin", "factory-emulator"), `#!/bin/bash\necho "emu $* $(basename "$FACTORY_WORK")" >> "${t.d}/calls.log"\n`, { mode: 0o755 });
+
+  const r = spawnSync("/bin/bash", [SFJOB, "sweep"], { encoding: "utf8",
+    env: { PATH: process.env.PATH, SF_HOME: home, SF_JOB_ROOT: root, SF_XCRUN: join(t.d, "xcrun") } });
+  assert.equal(r.status, 0, r.stderr);
+  for (const u of ["TOT", "FERTIG", "WEG"]) assert.match(t.calls(), new RegExp(`simctl delete ${u}$`, "m"), u);
+  for (const u of ["LAEUFT", "VORLAGE", "FREMD"]) assert.doesNotMatch(t.calls(), new RegExp(`delete ${u}`), u);
+  assert.match(t.calls(), /^emu delete-all a__b__1$/m);
+  assert.doesNotMatch(t.calls(), /emu delete-all a__b__4/);
+  assert.ok(!existsSync(join(root, "a__b__1", "emulators.txt")));
+  assert.match(r.stdout, /Simulator sf-a__b__1-1 gelöscht/);
+  assert.match(r.stdout, /Emulatoren von a__b__1 beendet/);
+  // Zweiter Durchlauf: nichts mehr zu tun
+  const again = spawnSync("/bin/bash", [SFJOB, "sweep"], { encoding: "utf8",
+    env: { PATH: process.env.PATH, SF_HOME: home, SF_JOB_ROOT: root, SF_XCRUN: join(t.d, "xcrun") } });
+  assert.equal(again.stdout, "");
+});
+
+test("sf-job prepare räumt Simulatoren einer früheren Phase mit derselben Job-ID ab", () => {
+  const t = fakeTools([{ name: "sf-j-1", udid: "ALT" }]);
+  const r = spawnSync("/bin/bash", [SFJOB, "prepare", "j"], { encoding: "utf8",
+    env: { PATH: process.env.PATH, SF_HOME: tmp(), SF_JOB_ROOT: tmp(), SF_XCRUN: join(t.d, "xcrun") } });
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(t.calls(), /simctl delete ALT/);
 });
 
 // ---------- factory-flow (Maestro als Attrappe) ----------

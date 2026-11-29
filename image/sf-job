@@ -9,6 +9,7 @@
 #   sf-job start <id> entrypoint|improve   Job im Hintergrund starten, Umgebung als KEY=WERT-Zeilen auf der Standardeingabe
 #   sf-job kill <id>                    laufenden Job beenden (ganze Prozessgruppe)
 #   sf-job rm <id>                      beenden und Ordner löschen
+#   sf-job sweep                        Simulatoren und Emulatoren von Jobs abräumen, die nicht mehr laufen
 #
 # Unter sudo ist die Umgebung leer. SF_JOB_ROOT und SF_HOME gelten nur bei direktem Aufruf (Tests).
 set -euo pipefail
@@ -36,11 +37,20 @@ XCRUN="${SF_XCRUN:-xcrun}"   # in Tests ersetzbar
 
 die() { echo "sf-job: $*" >&2; exit 2; }
 CMD="${1:-}"; ID="${2:-}"
-[[ "$ID" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,150}$ ]] && [[ "$ID" != *..* ]] || die "ungültige Job-ID '$ID'"
+if [ "$CMD" != sweep ]; then
+  [[ "$ID" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,150}$ ]] && [[ "$ID" != *..* ]] || die "ungültige Job-ID '$ID'"
+fi
 DIR="$ROOT/$ID"
 
 now() { date -u +%Y-%m-%dT%H:%M:%SZ; }
-alive() { [ -f "$DIR/job.json" ] || return 1; local pid; pid=$(jq -r '.pid // empty' "$DIR/job.json" 2>/dev/null); [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; }
+# Läuft der Job in diesem Ordner? Mit exit.json ist er fertig, auch wenn seine PID inzwischen neu vergeben ist.
+job_alive() {
+  local d="$1" pid
+  [ -f "$d/job.json" ] && [ ! -f "$d/exit.json" ] || return 1
+  pid=$(jq -r '.pid // empty' "$d/job.json" 2>/dev/null)
+  [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null
+}
+alive() { job_alive "$DIR"; }
 stop() {
   alive || return 0
   local pid; pid=$(jq -r .pid "$DIR/job.json")
@@ -49,13 +59,37 @@ stop() {
   kill -KILL -- "-$pid" 2>/dev/null || kill -KILL "$pid" 2>/dev/null || true
 }
 # Simulatoren des Jobs (sf-<id>-…, von factory-simulator) löschen, auch wenn der Job abgebrochen wurde
+delete_simulator() {
+  "$XCRUN" simctl shutdown "$1" >/dev/null 2>&1 || true
+  "$XCRUN" simctl delete "$1" >/dev/null 2>&1
+}
 remove_simulators() {
   "$XCRUN" simctl list -j devices 2>/dev/null | jq -r --arg p "sf-$ID-" '.devices[][]? | select(.name | startswith($p)) | .udid' 2>/dev/null \
     | while read -r u; do
         [ -n "$u" ] || continue
-        "$XCRUN" simctl shutdown "$u" >/dev/null 2>&1 || true
-        "$XCRUN" simctl delete "$u" >/dev/null 2>&1 || true
+        delete_simulator "$u" || true
       done
+}
+# Sicherheitsnetz, ruft der Runner in jeder Runde auf: Simulatoren und Emulatoren von Jobs, die nicht mehr laufen,
+# abräumen. Fängt ab, was ein unterbrochener Abbruch (Ruhezustand, Neustart, Absturz) liegen gelassen hat.
+sweep() {
+  local u n id reg d
+  "$XCRUN" simctl list -j devices 2>/dev/null \
+    | jq -r '.devices[][]? | select(.name | startswith("sf-")) | select(.name | startswith("sf-template-") | not) | "\(.udid) \(.name)"' 2>/dev/null \
+    | while read -r u n; do
+        [ -n "$u" ] || continue
+        id=${n#sf-}; id=${id%-*}          # sf-<job>-<n> → <job>
+        job_alive "$ROOT/$id" && continue
+        delete_simulator "$u" && echo "Simulator $n gelöscht"
+      done
+  for reg in "$ROOT"/*/emulators.txt; do
+    [ -f "$reg" ] || continue
+    d=$(dirname "$reg")
+    job_alive "$d" && continue
+    FACTORY_WORK="$d" "$FACTORY_HOME/bin/factory-emulator" delete-all >/dev/null 2>&1 || true
+    rm -f "$reg"
+    echo "Emulatoren von $(basename "$d") beendet"
+  done
 }
 
 case "$CMD" in
@@ -63,6 +97,7 @@ case "$CMD" in
     mkdir -p "$ROOT" "$DIR"
     chmod 755 "$ROOT" "$DIR"
     alive && die "Job $ID läuft noch"
+    remove_simulators   # Reste einer früheren Phase mit derselben Job-ID
     rm -f "$DIR"/{status.json,verify.json,verify.md,job.json,exit.json,claude.jsonl,claude.err,setup.log,prompt.md}
     ;;
   write)
@@ -107,6 +142,9 @@ case "$CMD" in
   kill)
     stop
     remove_simulators
+    ;;
+  sweep)
+    sweep
     ;;
   rm)
     stop
