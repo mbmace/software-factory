@@ -3,10 +3,12 @@
 # Für die Abnahme: Die Abläufe liegen unter $FACTORY_WORK/flows, nie im Repo.
 #
 #   factory-flow <udid> <ablauf.yaml|ordner> [name]              iOS-Simulator (factory-simulator)
+#   factory-flow <udid1>,<udid2> <ordner> [name]                 mehrere iOS-Simulatoren: Abläufe werden verteilt (--shard-split)
 #   factory-flow emulator-56xx <ablauf.yaml|ordner> [name]       Android-Emulator (factory-emulator)
 #
 # Ausgabe: je Ablauf ✅/❌, Bericht und Screenshots (takeScreenshot) unter $FACTORY_WORK/flow-results/<name>/.
 # Exit-Code 0 nur, wenn alle Abläufe bestanden sind.
+# Läuft gerade factory-verify in diesem Job, wartet factory-flow, bis es fertig ist (beides zusammen bremst sich gegenseitig).
 set -uo pipefail
 
 : "${FACTORY_WORK:?FACTORY_WORK fehlt}"
@@ -18,6 +20,7 @@ FLOWS=$(cd "$(dirname "$FLOWS")" && echo "$(pwd)/$(basename "$FLOWS")")
 
 # Nur Geräte dieses Jobs (sicher gegen Verwechslung mit fremden Geräten)
 JOB=$(basename "$FACTORY_WORK")
+SHARD=()
 if [[ "$UDID" =~ ^emulator-([0-9]+)$ ]]; then
   # Android: Maestro direkt mit dem adb-Dienst des Emulators verbinden (Port + 1). Über den adb-Server
   # fände Maestro ihn nicht, weil der Agent einen eigenen Server-Port hat.
@@ -25,20 +28,30 @@ if [[ "$UDID" =~ ^emulator-([0-9]+)$ ]]; then
     || { echo "Emulator $UDID gehört nicht zu diesem Job. Lege einen mit factory-emulator create an." >&2; exit 2; }
   TARGET=(--host localhost --port $(( BASH_REMATCH[1] + 1 )))
 else
-  if ! xcrun simctl list -j devices | jq -e --arg u "$UDID" --arg p "sf-$JOB-" '[.devices[][] | select(.udid == $u and (.name | startswith($p)))] | length > 0' >/dev/null; then
-    echo "Simulator $UDID gehört nicht zu diesem Job. Lege einen mit factory-simulator create an." >&2
-    exit 2
-  fi
+  IFS=',' read -r -a UDIDS <<< "$UDID"
+  for U in "${UDIDS[@]}"; do
+    if ! xcrun simctl list -j devices | jq -e --arg u "$U" --arg p "sf-$JOB-" '[.devices[][] | select(.udid == $u and (.name | startswith($p)))] | length > 0' >/dev/null; then
+      echo "Simulator $U gehört nicht zu diesem Job. Lege einen mit factory-simulator create an." >&2
+      exit 2
+    fi
+  done
   TARGET=(--device "$UDID")
+  # Mehrere Simulatoren: Maestro verteilt die Abläufe gleichmäßig (jeder Simulator braucht die App installiert)
+  [ "${#UDIDS[@]}" -gt 1 ] && SHARD=(--shard-split "${#UDIDS[@]}")
 fi
 command -v maestro >/dev/null || { echo "Maestro ist nicht installiert (siehe scripts/install-mac.sh)." >&2; exit 2; }
+
+# Nicht gleichzeitig mit factory-verify (Builds und Tests nehmen dem Simulator die Rechenzeit)
+. "$(dirname "$0")/factory-lock.sh"
+lock_wait_for verify "factory-verify"
+lock_take flow
 
 OUT="$FACTORY_WORK/flow-results/$NAME"
 rm -rf "$OUT"; mkdir -p "$OUT"
 export MAESTRO_CLI_NO_ANALYTICS=1 MAESTRO_CLI_ANALYSIS_NOTIFICATION_DISABLED=true MAESTRO_DISABLE_UPDATE_CHECK=true
 # Screenshots (takeScreenshot und die automatischen bei Fehlern) landen sonst unter ~/.maestro/tests/<zeit>/
 cd "$OUT" || exit 2
-maestro "${TARGET[@]}" test "$FLOWS" --format junit --output "$OUT/report.xml" \
+maestro "${TARGET[@]}" test ${SHARD[@]+"${SHARD[@]}"} "$FLOWS" --format junit --output "$OUT/report.xml" \
   --test-output-dir "$OUT" --debug-output "$OUT/debug" > "$OUT/maestro.log" 2>&1
 CODE=$?
 

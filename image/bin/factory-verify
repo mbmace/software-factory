@@ -38,6 +38,11 @@ if printf '%s' "$CHECKS" | grep -q 'FACTORY_DESTINATION' && [ -z "${FACTORY_DEST
 fi
 export FACTORY_DERIVED_DATA="${FACTORY_DERIVED_DATA:-$WORKDIR/DerivedData}"
 
+# Nicht gleichzeitig mit factory-flow (die Abläufe würden durch Builds und Tests ausgebremst und zeitabhängig rot)
+. "$(dirname "$0")/factory-lock.sh"
+lock_wait_for flow "factory-flow"
+lock_take verify
+
 SHA=$(git rev-parse HEAD)
 RESULTS="[]"; FAILED=0
 MD="| Check | Befehl | Ergebnis |\n|---|---|---|\n"
