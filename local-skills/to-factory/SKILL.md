@@ -1,7 +1,7 @@
 ---
 name: to-factory
-description: Hand an approved feature spec to the Software Factory by creating a GitHub issue with the factory label that points to the spec. Use after /write-spec, once the spec is committed and pushed.
-argument-hint: "PROJ-X"
+description: Hand an approved feature spec to the Software Factory by creating a GitHub issue with the factory label that points to the spec. With --local, create the same issue without the label, for work done locally first. Use after /write-spec, once the spec is committed and pushed.
+argument-hint: "PROJ-X [--local]"
 user-invocable: true
 disable-model-invocation: true
 ---
@@ -9,6 +9,8 @@ disable-model-invocation: true
 # An die Software Factory übergeben
 
 Übergibt eine fertige, vom Menschen abgenommene Spec an die Software Factory.
+
+**Mit `--local`** (z. B. `/to-factory PROJ-39 --local`): Das Issue wird genauso angelegt, aber **ohne** das Label `factory`. Die Factory lässt es dann in Ruhe, du arbeitest lokal daran und kannst es später an die Factory abgeben (im Projekt mit `/hand-back <nr>`, sonst Label `factory` setzen). Alles andere ist gleich; die Unterschiede stehen bei den Schritten.
 
 ## Schritte
 
@@ -19,11 +21,13 @@ disable-model-invocation: true
    - `git fetch origin` und prüfen, dass `spec.md` auf `origin/<standard-branch>` identisch ist: `git diff --quiet origin/<standard-branch> -- features/<ordner>/spec.md`
    - Ist sie lokal geändert, nicht committet oder nicht gepusht: dem Nutzer sagen, was fehlt, und fragen, ob du committen und pushen sollst. Nicht ungefragt pushen.
 
-3. **Doppelte Übergabe vermeiden:** `gh issue list --label factory --state open --search "<PROJ-X> in:title" --json number,title`. Gibt es schon ein offenes Issue, dessen Link zeigen und abbrechen.
+3. **Doppelte Übergabe vermeiden:** `gh issue list --state open --search "<PROJ-X> in:title" --json number,title,labels,url` (ohne Label-Filter, damit auch lokale Issues auffallen). Gibt es schon ein offenes Issue, dessen Link zeigen und abbrechen:
+   - mit Label `factory`: „Die Factory hat <PROJ-X> schon: <link>.“
+   - ohne Label: „<PROJ-X> liegt schon als lokales Issue vor: <link>.“ Ohne `--local` dazu: Zur Factory gibt man es mit `/hand-back <nr>` ab (falls das Projekt den Skill hat), sonst mit dem Label `factory`. Kein zweites Issue anlegen.
 
 4. **Issue anlegen:**
    - Titel: `<PROJ-X>: <Feature-Name aus der Spec>`
-   - Label: `factory`
+   - Label: `factory`. Mit `--local`: kein Label.
    - Text:
      ```
      Spec: features/<ordner>/spec.md
@@ -36,7 +40,9 @@ disable-model-invocation: true
 
      _Die Spec ist der Vertrag. Die Factory baut danach und meldet sich hier bei Fragen._
      ```
-   - Befehl: `gh issue create --label factory --title "…" --body-file <datei>`
+     Mit `--local` lautet die letzte Zeile: `_Die Spec ist der Vertrag. Wird zunächst lokal bearbeitet; die Factory übernimmt erst, wenn das Label factory gesetzt ist._`
+   - Befehl: `gh issue create --label factory --title "…" --body-file <datei>`. Mit `--local`: `gh issue create --title "…" --body-file <datei>` (ohne `--label`).
    - `features/INDEX.md` hier **nicht** ändern. Den Status pflegt ab jetzt die Factory in ihrem Branch.
 
 5. **Rückmeldung an den Nutzer:** Issue-Link und der Hinweis, dass die Factory es innerhalb einer Minute übernimmt. Fortschritt über die Labels am Issue bzw. das Board.
+   - Mit `--local`: Issue-Link und der nächste Schritt: im Projekt mit `/take-over <nr>` (legt Branch `factory/<nr>` und Worktree an), falls es den Skill gibt; sonst den Branch `factory/<nr>` von `<standard-branch>` anlegen, denn die Factory arbeitet später auf genau diesem Branch weiter.
