@@ -141,6 +141,7 @@ test("factory-verify: grün nur, wenn alle Checks bestehen", () => {
   assert.equal(ok.code, 0);
   assert.equal(ok.verify.ok, true);
   assert.equal(ok.verify.results.length, 2);
+  assert.ok(ok.verify.results.every((r: any) => Number.isInteger(r.seconds) && r.seconds >= 0), "Dauer je Check in Sekunden");
   const bad = verifyRepo('{"checks": {"lint": "true", "test": "exit 3"}}');
   assert.equal(bad.code, 1);
   assert.equal(bad.verify.ok, false);

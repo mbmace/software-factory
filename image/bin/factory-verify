@@ -45,15 +45,17 @@ lock_take verify
 
 SHA=$(git rev-parse HEAD)
 RESULTS="[]"; FAILED=0
-MD="| Check | Befehl | Ergebnis |\n|---|---|---|\n"
+MD="| Check | Befehl | Ergebnis | Dauer |\n|---|---|---|---|\n"
 while IFS=$'\t' read -r NAME CMD; do
   [ -z "$NAME" ] && continue
   echo "▶ $NAME: $CMD"
+  START=$SECONDS
   OUT=$(bash -lc "$CMD" </dev/null 2>&1); CODE=$?
+  DUR=$((SECONDS - START))
   TAIL=$(printf "%s" "$OUT" | tail -n 25)
-  if [ $CODE -eq 0 ]; then echo "  ✓ bestanden"; ICON="✅"; else echo "  ✗ fehlgeschlagen (Exit $CODE)"; printf "%s\n" "$TAIL"; ICON="❌ Exit $CODE"; FAILED=1; fi
-  MD+="| $NAME | \`$CMD\` | $ICON |\n"
-  RESULTS=$(jq --arg n "$NAME" --arg c "$CMD" --argjson e $CODE --arg t "$TAIL" '. + [{name:$n, cmd:$c, exit:$e, tail:$t}]' <<<"$RESULTS")
+  if [ $CODE -eq 0 ]; then echo "  ✓ bestanden (${DUR} s)"; ICON="✅"; else echo "  ✗ fehlgeschlagen (Exit $CODE, ${DUR} s)"; printf "%s\n" "$TAIL"; ICON="❌ Exit $CODE"; FAILED=1; fi
+  MD+="| $NAME | \`$CMD\` | $ICON | $(printf '%d:%02d' $((DUR / 60)) $((DUR % 60))) |\n"
+  RESULTS=$(jq --arg n "$NAME" --arg c "$CMD" --argjson e $CODE --argjson d $DUR --arg t "$TAIL" '. + [{name:$n, cmd:$c, exit:$e, seconds:$d, tail:$t}]' <<<"$RESULTS")
 done <<< "$CHECKS"
 
 jq -n --arg sha "$SHA" --argjson r "$RESULTS" --argjson ok "$([ $FAILED -eq 0 ] && echo true || echo false)" \
