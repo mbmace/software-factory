@@ -10,6 +10,7 @@
 #   factory improve    Verbesserungs-Lauf anstoßen (startet innerhalb einer Minute)
 #   factory update     Neue Version holen: git pull, Factory-Dateien installieren (sudo), Runner neu starten
 #   factory token      Claude-Login im Schlüsselbund speichern (Token aus "claude setup-token" oder API-Key)
+#   factory board <issue-url> <Spalte>   Issue aufs Board legen (falls nötig) und in die Spalte setzen, z. B. Lokal
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)"
@@ -118,6 +119,23 @@ case "${1:-}" in
     "$SECURITY" delete-generic-password -s software-factory -a "$OTHER" >/dev/null 2>&1 || true
     unset SECRET
     echo "Im Schlüsselbund gespeichert (${ACCOUNT}). Übernehmen mit: factory restart"
+    ;;
+  board)
+    # Für Issues, die der Runner nicht pflegt (ohne Label "factory", z. B. lokal bearbeitet) oder deren Spalte
+    # du selbst setzen willst. Der Runner überschreibt die Spalte wieder, sobald das Issue das Label trägt.
+    URL="${2:?Aufruf: factory board <issue-url> <Spalte>}"; COLUMN="${3:?Aufruf: factory board <issue-url> <Spalte>}"
+    OWNER=$(jq -r '.project.owner // empty' "$CONF"); NUMBER=$(jq -r '.project.number // empty' "$CONF")
+    [ -n "$OWNER" ] && [ -n "$NUMBER" ] || { echo "Kein Board in $CONF (project.owner, project.number)." >&2; exit 2; }
+    PROJECT_ID=$(gh project view "$NUMBER" --owner "$OWNER" --format json --jq .id)
+    FIELDS=$(gh project field-list "$NUMBER" --owner "$OWNER" --format json)
+    STATUS_ID=$(jq -r '.fields[] | select(.name == "Status") | .id' <<<"$FIELDS")
+    OPTION_ID=$(jq -r --arg c "$COLUMN" '.fields[] | select(.name == "Status") | .options[] | select(.name == $c) | .id' <<<"$FIELDS")
+    [ -n "$OPTION_ID" ] || { echo "Spalte \"$COLUMN\" gibt es nicht. Vorhanden: $(jq -r '[.fields[] | select(.name == "Status") | .options[].name] | join(", ")' <<<"$FIELDS")" >&2; exit 2; }
+    ITEM_ID=$(gh project item-add "$NUMBER" --owner "$OWNER" --url "$URL" --format json --jq .id)
+    gh project item-edit --id "$ITEM_ID" --project-id "$PROJECT_ID" --field-id "$STATUS_ID" --single-select-option-id "$OPTION_ID" >/dev/null
+    STEP_ID=$(jq -r '.fields[] | select(.name == "Schritt") | .id' <<<"$FIELDS")
+    [ -n "$STEP_ID" ] && gh project item-edit --id "$ITEM_ID" --project-id "$PROJECT_ID" --field-id "$STEP_ID" --clear >/dev/null
+    echo "Board: $URL → $COLUMN"
     ;;
   *)
     sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'

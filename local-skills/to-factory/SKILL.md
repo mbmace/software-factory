@@ -45,4 +45,4 @@ disable-model-invocation: true
    - `features/INDEX.md` hier **nicht** ändern. Den Status pflegt ab jetzt die Factory in ihrem Branch.
 
 5. **Rückmeldung an den Nutzer:** Issue-Link und der Hinweis, dass die Factory es innerhalb einer Minute übernimmt. Fortschritt über die Labels am Issue bzw. das Board.
-   - Mit `--local`: Issue-Link und der nächste Schritt: im Projekt mit `/take-over <nr>` (legt Branch `factory/<nr>` und Worktree an), falls es den Skill gibt; sonst den Branch `factory/<nr>` von `<standard-branch>` anlegen, denn die Factory arbeitet später auf genau diesem Branch weiter.
+   - Mit `--local`: erst aufs Board, damit lokale Arbeit dort sichtbar ist: `factory board <issue-url> Lokal` (schlägt es fehl, nur melden; das Board ist Anzeige, nicht Zustand). Dann Issue-Link und der nächste Schritt: im Projekt mit `/take-over <nr>` (legt Branch `factory/<nr>` und Worktree an), falls es den Skill gibt; sonst den Branch `factory/<nr>` von `<standard-branch>` anlegen, denn die Factory arbeitet später auf genau diesem Branch weiter.
