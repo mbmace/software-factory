@@ -37,7 +37,7 @@ Im Factory-Repo:
 ./scripts/install-local-skills.sh --kit
 ```
 
-Das installiert nur `/to-factory` und `/factory-setup`. Die Factory-Versionen heißen `/factory-init` und `/factory-write-spec` und verdecken `/init` und `/write-spec` des Kits nicht. Beide Welten können also nebeneinander installiert sein (ohne `--kit` für Projekte mit dem Workflow `starter-kit`). Alte Verknüpfungen `~/.claude/skills/init` und `~/.claude/skills/write-spec` aus früheren Versionen räumt das Skript in beiden Varianten weg.
+Das installiert `/to-factory`, `/factory-setup`, `/take-over` und `/hand-back`. Die Factory-Versionen heißen `/factory-init` und `/factory-write-spec` und verdecken `/init` und `/write-spec` des Kits nicht. Beide Welten können also nebeneinander installiert sein (ohne `--kit` für Projekte mit dem Workflow `starter-kit`). Alte Verknüpfungen `~/.claude/skills/init` und `~/.claude/skills/write-spec` aus früheren Versionen räumt das Skript in beiden Varianten weg.
 
 ## 3. Projekt (einmal pro Projekt)
 
@@ -62,6 +62,8 @@ In Claude Code:
 5. Mergen, dann lokal auf dem Standard-Branch `git pull` und `/deploy PROJ-X`: Datenbank-Migrationen live bringen, Tag, `INDEX.md` → `Deployed`, Prüfung nach dem Deploy.
 
 **Achtung beim Merge:** Deployt dein Host automatisch bei jedem Push auf `main` (Vercel, Hostinger), ist der Merge schon der Go-live. Bringt das Feature eine Migration mit, spiel sie vorher ein (`/deploy` erklärt die Schritte) oder merge erst, wenn du `/deploy` direkt danach machst.
+
+**Zwischen lokal und Factory wechseln:** Wer an einem Issue arbeitet, entscheidet allein das Label `factory`. `/to-factory PROJ-X --local` legt das Issue ohne Label an. `/take-over <nr>` holt ein Issue von der Factory (Label weg, laufender Job endet, Branch `factory/<nr>` im Orca-Worktree, Karte auf „Lokal“), `/hand-back <nr>` gibt es zurück (Stand pushen, Übergabe-Notiz, passende Stufe, Label wieder an). Nie von Hand an den Labels drehen und nie in ein Issue mit `factory` kommentieren, das zählt als Antwort an die Factory. Die Regeln des Projekts (welche Repos die Factory nicht erreicht) gehören in dessen `AGENTS.md`, Abschnitt **Software Factory**.
 
 Änderungen an einer Spec immer lokal mit `/refine` und neu pushen. Ein Kommentar im Issue, der das Verhalten über die Spec hinaus ändert, führt zu einer Rückfrage der Factory.
 

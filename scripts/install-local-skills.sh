@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Installiert die lokalen Factory-Skills einmalig auf deinem Rechner.
 # Sie gelten dann in allen Projekten. Updates: im Factory-Repo "git pull", fertig (es sind Verknüpfungen).
-#   ./scripts/install-local-skills.sh         factory-init, factory-write-spec, to-factory (Workflow starter-kit)
-#   ./scripts/install-local-skills.sh --kit   nur to-factory und factory-setup (Projekte mit dem AI Engineering Kit)
+#   ./scripts/install-local-skills.sh         factory-init, factory-write-spec, to-factory, take-over, hand-back (Workflow starter-kit)
+#   ./scripts/install-local-skills.sh --kit   to-factory, factory-setup, take-over, hand-back (Projekte mit dem AI Engineering Kit)
 # Die Factory-Skills heißen factory-init und factory-write-spec, damit sie /init und /write-spec des Kits
 # nicht verdecken (persönliche Skills haben Vorrang vor Projekt-Skills). Alte Verknüpfungen init und
 # write-spec aus früheren Versionen werden in beiden Varianten entfernt.
@@ -11,8 +11,8 @@ SRC="$(cd "$(dirname "$0")/.." && pwd)/local-skills"
 DEST="$HOME/.claude/skills"
 
 case "${1:-}" in
-  "")    SKILLS=(factory-init factory-write-spec to-factory) ;;
-  --kit) SKILLS=(to-factory factory-setup) ;;
+  "")    SKILLS=(factory-init factory-write-spec to-factory take-over hand-back) ;;
+  --kit) SKILLS=(to-factory factory-setup take-over hand-back) ;;
   *)     echo "Aufruf: $0 [--kit]" >&2; exit 1 ;;
 esac
 
